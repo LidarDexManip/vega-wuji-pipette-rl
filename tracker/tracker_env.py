@@ -3,6 +3,11 @@
   * VOC (virtual object controller, as h13_work/vega/common/vega_env.py _voc): a PD wrench on each object toward its holder-adjusted
     reference pose (X.ref_o), times a per-world scale; a share of the worlds (voc_free_frac) is kept at 0 for a clean readout. The
     curriculum (train_tracker.py) lowers the scale on success.
+  * (11-23) penetration-allowance curriculum (pen_allow = {pipette_mm, table_mm}; train_tracker.py tracker.pen_curriculum sets the
+    fraction): the explicit right-hand / pipette contact pairs get pair margin -frac x pipette_mm (a contact only engages that deep), the
+    right-hand collision geoms get geom margin -frac x table_mm (MuJoCo Warp adds the two geoms' margins for default contacts: hand-table and
+    the hand's other default contacts; the table and the pipette-table contacts are untouched). Needs per-world margins (forced on); the
+    offsets are re-applied at every DR reset on top of dr.pipette_diameter. Evals (no pen_allow) run with true contacts.
   * time-warp: per-world reference playback speed s ~ U(warp_lo, warp_hi) drawn at every reset. The 100 Hz reference clock advances by
     frame_step * s per control step (fractional accumulator, integer frames); within a step the sim-rate command row advances by s per
     physics step; the arm lead (kv/kp qdot_ref + inverse dynamics / kp) is scaled by s; the RSI start velocity by s.
@@ -29,8 +34,10 @@ def _rotvec(R):   # (n, 3, 3) -> rotation vector (n, 3)
 
 
 class BimanualGpuEnv(VR.BimanualGpuEnv):
-    def __init__(self, task, num_envs, *args, voc_scale=0., voc_kp=400., voc_kd=40., voc_free_frac=0., warp=(1., 1.), idle_finger_mask=False, idle_speed_deg_s=.3, idle_min_s=.3, press_progress_w=0., **kw):
+    def __init__(self, task, num_envs, *args, voc_scale=0., voc_kp=400., voc_kd=40., voc_free_frac=0., warp=(1., 1.), idle_finger_mask=False, idle_speed_deg_s=.3, idle_min_s=.3, press_progress_w=0., pen_allow=None, **kw):
         self._pp_w = float(press_progress_w)
+        self._pen_cfg = dict(pen_allow) if pen_allow else None
+        if self._pen_cfg: self._margin_fields = True   # (11-23) per-world geom / pair margins in the parent's model (vega_res_env dr_fields)
         self._idle_on = bool(idle_finger_mask); self._idle_speed = float(idle_speed_deg_s); self._idle_min = float(idle_min_s)
         self._warp_lo, self._warp_hi = float(warp[0]), float(warp[1]); self._voc_init = float(voc_scale)
         self._voc_kp, self._voc_kd, self._voc_free_frac = float(voc_kp), float(voc_kd), float(voc_free_frac)
@@ -60,6 +67,7 @@ class BimanualGpuEnv(VR.BimanualGpuEnv):
             if 'grasp_latch_mask' in r.files:   # (11-06) never mask a GRASPING finger: its residual carries the squeeze while the object is held
                 tab &= ~r['grasp_latch_mask'].astype(bool)
             self.idle_tab = torch.as_tensor(tab, device=dev); self.cfg['tracker']['idle_frac_of_finger_rows'] = round(float(tab[:, fing].mean()), 3)
+        if self._pen_cfg: self._pen_init()
         if self._warp_lo != 1. or self._warp_hi != 1.:   # draw the first episode's speeds (the parent's __init__ reset ran before tw existed)
             self.tw[:] = self._draw_tw(N); self.qvel[:] = self.qvel*self.tw[:, None]
 
@@ -77,6 +85,27 @@ class BimanualGpuEnv(VR.BimanualGpuEnv):
     # ------------------------------------------------------------------ curriculum hook
     def set_voc(self, scale):
         self.voc_scale[~self.voc_free] = float(scale)
+
+    # ------------------------------------------------------------------ (11-23) penetration-allowance curriculum
+    def _pen_init(self):
+        m = self.mjm; dev = self.device
+        if 'pair_margin' not in getattr(self, 'mf', {}): raise RuntimeError('pen_allow needs per-world margins (a dr config)')
+        hg = [g for g in range(m.ngeom) if (m.geom(g).name or '').startswith('collision_hand_right')]; hs = set(hg)
+        pip = {m.body(n).id for n in ('right_object', 'plunger_carrier', 'pipette_plunger')}
+        pairs = [k for k in range(m.npair) if (int(m.pair_geom1[k]) in hs and int(m.geom_bodyid[m.pair_geom2[k]]) in pip) or (int(m.pair_geom2[k]) in hs and int(m.geom_bodyid[m.pair_geom1[k]]) in pip)]
+        self.x_pen = {'geoms': torch.as_tensor(hg, device=dev), 'pairs': torch.as_tensor(pairs, device=dev), 'pip_m': 1e-3*float(self._pen_cfg.get('pipette_mm', 0.)),
+                      'tab_m': 1e-3*float(self._pen_cfg.get('table_mm', 0.)), 'frac': 0.}
+        self.x_moff = {'geom': torch.zeros(m.ngeom, device=dev), 'pair': torch.zeros(m.npair, device=dev)}
+        self.cfg['tracker']['pen_allow'] = dict(self._pen_cfg, hand_geoms=len(hg), hand_pipette_pairs=len(pairs))
+        self.set_pen_allow(1.)
+
+    def set_pen_allow(self, frac):
+        """allowance fraction in [0, 1] for every world now (and at later resets): margins -frac x pipette_mm / table_mm"""
+        P = self.x_pen; frac = float(min(1., max(0., frac)))
+        g = torch.zeros_like(self.x_moff['geom']); g[P['geoms']] = -frac*P['tab_m']; pr = torch.zeros_like(self.x_moff['pair']); pr[P['pairs']] = -frac*P['pip_m']
+        self.mf['geom_margin'] += (g-self.x_moff['geom'])[None]; self.mf['pair_margin'] += (pr-self.x_moff['pair'])[None]
+        self.x_moff = {'geom': g, 'pair': pr}; P['frac'] = frac
+        self.x_cscale = 1.-frac   # contact-count / force rewards scaled by this (vega_extras.reward): contacts only engage past the allowance
 
     def _draw_tw(self, n):
         if self._warp_lo == self._warp_hi: return torch.full((n,), self._warp_lo, device=self.device)

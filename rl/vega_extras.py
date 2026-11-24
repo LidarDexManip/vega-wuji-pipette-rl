@@ -157,9 +157,23 @@ def reset(env, ids):
 def arm_freeze(env, r):
     """(11-18 g) extras.arm_freeze = {from_s, ramp_s}: the arm residual (both arms) ramps to 0 over [from_s - ramp_s, from_s] and stays 0, so
     from from_s the arms execute the reference command alone (finger-only regrasp task: the reference arm is constant there). In place on r."""
-    f = arm_freeze_w(env)
+    f = arm_freeze_w2(env)
     if f is None: return r
-    r[:, env.x_arm] = r[:, env.x_arm]*f[:, None]; return r
+    r[:, env.x_arm] = r[:, env.x_arm]*f; return r
+
+
+def arm_freeze_w2(env):
+    """(11-20, user: "do not fully fix the wrist, some fine motion on the wrist is allowable") per-world, per-arm-column weight (N, n_arm) of the
+    policy's arm output: max(arm_freeze_w, keep) on the columns named by arm_freeze.keep_prefix (default 'R_arm': right arm only), arm_freeze_w
+    elsewhere. arm_freeze.keep (default 0 = the old full freeze) is the fraction of the arm residual that stays available after from_s
+    (AR 0.1 rad x 0.25 = +-0.025 rad per joint, ~ +-7 mm / +-2 deg at the wrist)."""
+    f = arm_freeze_w(env)
+    if f is None: return None
+    C = env.xcfg['arm_freeze']; keep = float(C.get('keep', 0.))
+    if getattr(env, 'x_afz_keep', None) is None:
+        pre = tuple(C.get('keep_prefix', ['R_arm'])) if not isinstance(C.get('keep_prefix'), str) else (C['keep_prefix'],)
+        env.x_afz_keep = torch.as_tensor([keep if env.action_names[i].startswith(pre) else 0. for i in env.x_arm.tolist()], device=env.device)
+    return torch.maximum(f[:, None], env.x_afz_keep[None])
 
 
 def arm_freeze_w(env):
@@ -179,10 +193,10 @@ def direct_arm_freeze(env, dc):
     alone, exactly as the teacher's arm does. The real runtime must do the same (ignore the arm outputs from from_s). Returns a new tensor."""
     C = env.xcfg.get('arm_freeze')
     if not C or not C.get('direct', True): return dc
-    f = arm_freeze_w(env)
+    f = arm_freeze_w2(env)   # (11-20) with arm_freeze.keep: that fraction of the student's own arm command stays
     if not bool((f < 1).any()): return dc
     lab = direct_label(env, torch.zeros_like(dc)); dc = dc.clone(); ia = env.x_arm
-    dc[:, ia] = f[:, None]*dc[:, ia]+(1-f)[:, None]*lab[:, ia]; return dc
+    dc[:, ia] = f*dc[:, ia]+(1-f)*lab[:, ia]; return dc
 
 
 def smooth_residual(env, r):
@@ -448,6 +462,32 @@ def reward(env, r, k):
         on_ = ((contacts(env)[0].float()@env.x_fcmap.T) > 0).float()
         terms['finger_contacts'] = torch.where(env.x_fcwin[k], on_.mean(1), torch.zeros(N, device=dev))
         terms['_fingers_on_pipette'] = torch.where(env.x_fcwin[k], on_.sum(1), torch.zeros(N, device=dev))
+    fpc = X.get('final_pose')
+    if fpc and (float(Wt.get('final_pose', 0.)) > 0 or float(Wt.get('final_pose_end', 0.)) > 0 or X['log']):
+        # (11-23, user: "add a huge final reward to the final holding pose" = the real-robot grip csv) the 20 right-finger joints vs the grip csv
+        # (column fpc.column, default real_reached_rad): kernel exp(-(mean |q - q_grip| / sigma_rad)^2), only while the pipette is held (its origin
+        # within held_dist_m of the wrist). final_pose: dense, weight ramping 0 -> 1 over [from_s, from_s + ramp_s] (reference time);
+        # final_pose_end: the same kernel once, on the episode's last step (reference end reached)
+        if getattr(env, 'x_fp', None) is None:
+            import csv as _csv
+            p_ = Path(fpc['csv']); p_ = p_ if p_.is_absolute() else Path(__file__).resolve().parents[1]/p_
+            rows_ = {r_['joint']: float(r_[fpc.get('column', 'real_reached_rad')]) for r_ in _csv.DictReader(open(p_))}
+            ai_ = [i for i, n_ in enumerate(env.action_names) if n_ in rows_]; assert len(ai_) == len(rows_), f'grip csv joints not all actuated: {set(rows_)-set(env.action_names)}'
+            t_ = torch.as_tensor(np.asarray(env.times), dtype=torch.float32, device=dev)
+            env.x_fp = {'ai': torch.as_tensor(ai_, device=dev), 'q': torch.as_tensor([rows_[env.action_names[i]] for i in ai_], dtype=torch.float32, device=dev),
+                        'w': ((t_-float(fpc['from_s']))/max(float(fpc.get('ramp_s', .5)), 1e-6)).clamp(0, 1)}
+        e_ = (env.qpos[:, env.aq][:, env.x_fp['ai']]-env.x_fp['q']).abs().mean(1)
+        Wf_, Of_ = env._poses('right'); held_ = ((Of_[:, :3, 3]-Wf_[:, :3, 3]).norm(dim=-1) < float(fpc.get('held_dist_m', .16))).float()
+        sg_ = fpc.get('sigma_rad', .15); sg_ = sg_ if isinstance(sg_, (list, tuple)) else [sg_]   # a list = equal mixture (wide: gradient from far, narrow: precision)
+        kern_ = sum(torch.exp(-(e_/float(x_))**2) for x_ in sg_)/len(sg_)*held_; wfp_ = env.x_fp['w'][k]
+        terms['final_pose'] = wfp_*kern_
+        terms['final_pose_end'] = torch.where(env.frame >= env.nframes-1, kern_, torch.zeros_like(kern_))
+        terms['_final_pose_err_deg'] = torch.where(wfp_ > 0, torch.rad2deg(e_), torch.zeros_like(e_))
+    cs_ = getattr(env, 'x_cscale', None)   # (11-23) tracker_env penetration curriculum: contacts engage only past the allowance, so the contact-count /
+    if cs_ is not None and cs_ < 1.:      # force terms are scaled by (1 - allowance fraction): off while contacts are virtual, full once they are real
+        for n_ in ('min_contacts', 'wrench_margin'):
+            if n_ in pen: pen[n_] = pen[n_]*cs_
+        if 'finger_contacts' in terms: terms['finger_contacts'] = terms['finger_contacts']*cs_
     pen['action_rate'] = action_rate_term(env, r)
     pen.update(torque_rate_terms(env))                                                       # (11-09)
     pen['elbow_height'] = RW.elbow_above_shoulder(env.xpos[:, env.x_elbow, 2], env.xpos[:, env.x_shoulder, 2], 0.)

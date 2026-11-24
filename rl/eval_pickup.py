@@ -27,6 +27,7 @@ p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argume
 p.add_argument('--task', type=Path, help='default: the config\'s task'); p.add_argument('--n', type=int, default=64); p.add_argument('--out', type=Path)
 p.add_argument('--no-dr', action='store_true'); p.add_argument('--perturb', action='store_true'); p.add_argument('--no-holder', action='store_true', help='pipette at its nominal place')
 p.add_argument('--voc', type=float, help='virtual object controller scale (tracker env; zero-residual checks)')
+p.add_argument('--pen-allow', type=float, help='(11-24) tracker env: penetration allowance fraction of the config\'s tracker.pen_curriculum (1 = full); default none = true contacts');
 p.add_argument('--start-frame', type=int, default=0); p.add_argument('--dump-worlds', type=Path, help='per-world outcome + DR draws (npz)'); p.add_argument('--mount-rand', type=float, nargs=2, metavar=('XYZ_MM', 'RPY_DEG'))
 a0 = p.parse_args(); t_start = time.time()
 C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve()
@@ -44,8 +45,11 @@ if a0.student: kw['obs_mode'] = 'deployable'
 if a0.voc is not None:
     import tracker_env as TE; TR = C.get('tracker', {})
     env = TE.BimanualGpuEnv(task, N, seed=123, nconmax=200, njmax=1600, naconmax_per_world=400, terminate=False, auto_reset=False,
-                            voc_scale=a0.voc, voc_kp=TR.get('voc_kp', 2000.), voc_kd=TR.get('voc_kd', 90.), voc_free_frac=0., **kw)
+                            voc_scale=a0.voc, voc_kp=TR.get('voc_kp', 2000.), voc_kd=TR.get('voc_kd', 90.), voc_free_frac=0.,
+                            **({'pen_allow': {k_: TR['pen_curriculum'][k_] for k_ in ('pipette_mm', 'table_mm')}} if a0.pen_allow is not None else {}), **kw)
+    if a0.pen_allow is not None: env.set_pen_allow(a0.pen_allow)
 else:
+    assert a0.pen_allow is None, '--pen-allow needs --voc (tracker env)'
     env = E.BimanualGpuEnv(task, N, seed=123, nconmax=200, njmax=1600, naconmax_per_world=400, terminate=False, auto_reset=False, **kw)
 policy = None
 if a0.ckpt:
@@ -98,7 +102,7 @@ ff = c(first_fail); fr = c(fail_reason)
 reasons = Counter(','.join(('pipette:' if j == 0 else 'tube:')+E.FAILURES[fr[w, j]-1] for j in (0, 1) if fr[w, j] > 0) for w in range(N) if ff[w] >= 0)
 q = lambda x: [round(float(np.percentile(x, 50)), 1), round(float(np.percentile(x, 90)), 1), round(float(x.max()), 1)] if len(x) else None
 res = {'config': str(a0.config), 'task': str(task), 'policy': str(a0.ckpt or a0.student or 'zero residual'), 'voc': a0.voc, 'n': N, 'dr': not a0.no_dr, 'perturb': a0.perturb,
-       'holder_random': not a0.no_holder, 'start_frame': a0.start_frame,
+       'holder_random': not a0.no_holder, 'start_frame': a0.start_frame, 'pen_allow': a0.pen_allow,
        'success': int(succ.sum()), 'end_ok': int(end_ok.sum()), 'lifted': int(lifted.sum()), 'hold_ok': int(hold.sum()), 'thumb_ok': int(thumb_ok.sum()),
        'first_fail_s_p10_50_90': [round(float(t[int(np.percentile(ff[ff >= 0], x))]), 2) for x in (10, 50, 90)] if (ff >= 0).any() else None,
        'fail_reasons': reasons.most_common(6),
@@ -112,5 +116,5 @@ if a0.dump_worlds:   # (11-15) per-world outcome and randomisation draws (dr_vec
     h_ = env.x_hold['stand'] if getattr(env, 'x_hold', None) else None
     np.savez(a0.dump_worlds, end_ok=end_ok, hold=hold_ & end_ok, first_fail=ff, reason=fr, dr_vec=c(env.dr_vec) if env.dr_on else np.zeros((N, 1)),
              place_d=c(h_['d']) if h_ else np.zeros((N, 2)), place_th=c(h_['th']) if h_ else np.zeros(N), meas_d=c(h_['dm']) if h_ else np.zeros((N, 2)),
-             inhand_mm=c(ipe)*1e3, inhand_deg=np.degrees(c(iae)), tilt_deg=c(tilt), nu=env.nu, action_names=np.array(env.action_names))
+             inhand_mm=c(ipe)*1e3, inhand_deg=np.degrees(c(iae)), tilt_deg=c(tilt), lift_mm=c(zmax)*1e3, inhand_err_max_mm=c(inhand_max)*1e3, nu=env.nu, action_names=np.array(env.action_names))
 if a0.out: a0.out.parent.mkdir(parents=True, exist_ok=True); a0.out.write_text(json.dumps(res, indent=1)+'\n')

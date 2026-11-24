@@ -74,7 +74,7 @@ for i in range(n_steps):
 ext = dict(qvel=np.array(vs), ctrl=np.array(cs)) if a0.full else {}
 if aux_err: ext["aux_err_mm"] = np.array(aux_err)   # (11-20) aux_err_mm[i] is at the state of qpos[i] (frame[i])
 # (11-17) per-world conditions of this recording (one reset at the start): DR vector, robot base height, arm lag, holder placement and its measured value
-if getattr(env, 'dr_on', False): ext['dr_vec'] = env.dr_vec.cpu().numpy()
+if getattr(env, 'dr_on', False): ext['dr_vec'] = env.dr_vec.cpu().numpy(); ext['pipette_diameter'] = env.x_pdiam.cpu().numpy()   # (11-20) diameter factor per world
 if getattr(env, 'base_offz', None) is not None: ext['base_z'] = env.base_offz.cpu().numpy()
 if getattr(env, 'x_lag', None) is not None: ext.update(lag_d=env.x_lag['d'].cpu().numpy(), lag_tau=env.x_lag['tau'].cpu().numpy(), lag_alpha=env.x_lag['alpha'].cpu().numpy())
 for nm_, h_ in (getattr(env, 'x_hold', None) or {}).items():

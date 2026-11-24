@@ -51,6 +51,11 @@ TR = C.get('tracker', {}); CUR = TR.get('curriculum', {})
 kw.update(voc_scale=float(state.get('voc_scale', TR.get('voc_start', 0.))), voc_kp=TR.get('voc_kp', 400.), voc_kd=TR.get('voc_kd', 40.), voc_free_frac=TR.get('voc_free_frac', 0.), warp=tuple(TR.get('warp', (1., 1.))), idle_finger_mask=bool(TR.get('idle_finger_mask', False)), press_progress_w=float(TR.get('press_progress_w', 0.)))
 for _k in ('plunger_weight', 'thumb_press_scale'):
     if C.get(_k) is not None: kw[_k] = C[_k]
+PC = TR.get('pen_curriculum')   # (11-23, user: "allow some penetration at the beginning but gradually reduce this permission") {pipette_mm, table_mm,
+if PC: kw['pen_allow'] = {k: PC[k] for k in ('pipette_mm', 'table_mm') if k in PC}   # full_until_steps, zero_by_steps}: full allowance, then linear to 0
+def pen_frac(steps):
+    if not PC: return 0.
+    s0, s1 = float(PC.get('full_until_steps', 0.)), float(PC['zero_by_steps']); return min(1., max(0., (s1-steps)/max(1., s1-s0)))
 env = E.BimanualGpuEnv(task, C['num_envs'], device=C['device'], seed=C['seed']+state['starts']+1000*RK, nconmax=C['nconmax'], njmax=C['njmax'],
                        naconmax_per_world=C['naconmax_per_world'], starts=C['starts'], **kw)
 venv, runner = GT.make_runner(env, a, None)
@@ -77,6 +82,7 @@ if getattr(env, 'x_pert', None) is not None: env.x_pert['scale'] = push_scale(st
 FRS = TR.get('fine_ramp_steps')   # (11-16) curriculum of the FINE kernels of the in-hand / upright terms (vega_extras.mix_kern): 0 -> 1 over env steps [s0, s1]
 def fine_r(steps): return 1. if not FRS else min(1., max(0., (steps-float(FRS[0]))/max(1., float(FRS[1])-float(FRS[0]))))
 env.x_fine_r = fine_r(state['env_steps'])
+if PC: env.set_pen_allow(pen_frac(state['env_steps']))   # (11-23) resume-safe
 
 
 def save_ckpt(path):
@@ -112,6 +118,10 @@ try:
         row['voc_scale'] = voc; row['free_success_fraction'] = fs['success_fraction']; row['free_episodes'] = fs['episodes']
         if getattr(env, 'x_pert', None) is not None: row.update(E.X.perturb_stats(env)); env.x_pert['scale'] = push_scale(state['env_steps'])   # (11-12)
         if FRS: env.x_fine_r = fine_r(state['env_steps']); row['fine_r'] = env.x_fine_r   # (11-16)
+        if PC:   # (11-23) penetration allowance
+            f_ = pen_frac(state['env_steps'])
+            if abs(f_-env.x_pen['frac']) > 1e-4: env.set_pen_allow(f_)
+            row['pen_allow_frac'] = round(env.x_pen['frac'], 4); row['pen_allow_mm'] = [round(env.x_pen['frac']*float(PC.get('pipette_mm', 0.)), 2), round(env.x_pen['frac']*float(PC.get('table_mm', 0.)), 2)]
         succ_win = (succ_win+[row['success_fraction']])[-int(CUR.get('window_its', 5)):]; its_at_level += 1
         if voc > 0 and its_at_level >= int(CUR.get('min_its_per_level', 20)) and len(succ_win) == int(CUR.get('window_its', 5)) and min(succ_win) >= float(CUR.get('success_threshold', .6)):
             voc = voc*float(CUR.get('factor', .8)); voc = 0. if voc < float(CUR.get('floor', .05)) else voc; env.set_voc(voc); its_at_level = 0; succ_win = []
@@ -123,7 +133,7 @@ try:
         state['voc_scale'] = voc; state['its_at_level'] = its_at_level
         if main0:
             flog.write(json.dumps(row)+'\n'); flog.flush()
-            print(json.dumps({k: row[k] for k in ('it', 'env_steps', 'wall_s', 'steps_per_s', 'action_std', 'success_fraction', 'mean_episode_s', 'nonfinite_worlds', 'voc_scale', 'free_success_fraction')}), flush=True)
+            print(json.dumps({k: row[k] for k in ('it', 'env_steps', 'wall_s', 'steps_per_s', 'action_std', 'success_fraction', 'mean_episode_s', 'nonfinite_worlds', 'voc_scale', 'free_success_fraction', 'pen_allow_mm') if k in row}), flush=True)
             for k in ('mean_episode_s', 'success_fraction', 'steps_per_s', 'action_std', 'voc_scale', 'free_success_fraction'): writer.add_scalar(f'train/{k}', row[k], state['env_steps'])
         if int(nf[0]) > 0: rc, reason = 3, f"{int(nf[0])} non-finite world steps by it {state['it']}"; break
         if time.time()-t_latest >= C['latest_minutes']*60: save_ckpt(latest); save_state(); t_latest = time.time()

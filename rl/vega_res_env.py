@@ -89,6 +89,7 @@ class BimanualGpuEnv:
         self.cfg.update(nconmax=self.nconmax, njmax=self.njmax, naconmax=self.naconmax)
         # (11-05, default off) obs_mode 'deployable': the actor sees only joint encoders, previous action and the reference tables; object and plunger state go to the critic. dr: domain randomisation, see set_dr
         self.obs_mode = obs_mode; self.dr = None; self.dr_on = dr is not None
+        self.dr_fields = DR_FIELDS+(('geom_margin', 'pair_margin') if dr is not None and ('pipette_diameter' in dr or getattr(self, '_margin_fields', False)) else ())   # (11-20) per-world contact margins only when used ((11-23) or for tracker_env's penetration curriculum)
         if obs_mode != 'full': self.cfg['obs_mode'] = obs_mode
         if dr is not None: self.cfg['dr'] = {k: v for k, v in dr.items() if k != 'arm_gains'}
         # (11-05, both default off = unchanged) thumb_press_scale: factor on the residual of the four right thumb actuators while the step's first frame is in the press gate (phase 2);
@@ -161,7 +162,7 @@ class BimanualGpuEnv:
         # ---- MuJoCo Warp
         wp.init(); self.wpdev = wp.get_device(dev)
         with wp.ScopedDevice(self.wpdev):
-            self.m = mjw.put_model(m, batch_sizes={k: N for k in DR_FIELDS}) if self.dr_on else mjw.put_model(m)
+            self.m = mjw.put_model(m, batch_sizes={k: N for k in self.dr_fields}) if self.dr_on else mjw.put_model(m)
             self.d = mjw.make_data(m, nworld=N, nconmax=self.nconmax, njmax=self.njmax, naconmax=self.naconmax)
         tt = wp.to_torch
         self.qpos, self.qvel, self.ctrl = tt(self.d.qpos), tt(self.d.qvel), tt(self.d.ctrl)
@@ -197,7 +198,7 @@ class BimanualGpuEnv:
     def _dr_init(self):
         import mujoco
         wp, m = self.wp, self.mjm; tt = wp.to_torch; dev = self.device
-        self.mf = {k: tt(getattr(self.m, k)) for k in DR_FIELDS}; self.m0 = {k: v[0].clone() for k, v in self.mf.items()}; self.gen_dr = torch.Generator(device=dev); self.gen_dr.manual_seed(12345)
+        self.mf = {k: tt(getattr(self.m, k)) for k in self.dr_fields}; self.m0 = {k: v[0].clone() for k, v in self.mf.items()}; self.gen_dr = torch.Generator(device=dev); self.gen_dr.manual_seed(12345)
         hand = set(); pip = {m.body(n).id for n in ('right_object', 'plunger_carrier', 'pipette_plunger')}; tube = {m.body('left_object').id}
         for s, root in (('r', m.body('right_wrist').id), ('l', m.body('left_wrist').id)):
             for b in range(m.nbody):
@@ -216,6 +217,14 @@ class BimanualGpuEnv:
         self.act_jid = torch.as_tensor(m.actuator_trnid[:, 0], device=dev); self.arm_ids = (~self.finger_mask).nonzero().squeeze(-1); self.fing_ids = self.finger_mask.nonzero().squeeze(-1)
         r = np.load(self.task/'reference.npz'); self.f_pre = {'right': int(np.argmax(r['gate_pipette_held'])), 'left': int(np.argmax(r['gate_tube_held']))}
         self.dr_vec = torch.zeros(self.num_envs, 7+4*self.nu, device=dev)
+        self.x_pdiam = torch.ones(self.num_envs, device=dev)   # (11-20) pipette diameter factor per world (dr.pipette_diameter; not in dr_vec: critic size unchanged)
+        if 'geom_margin' in self.mf and 'pipette_diameter' in (self.cfg.get('dr') or {}):   # (11-20) barrel geoms + radii from task.json['pipette_radial'] (tracker/pipette_edit.py)
+            pr = json.loads((self.task/'task.json').read_text()).get('pipette_radial')
+            if pr is None: raise RuntimeError('dr.pipette_diameter needs task.json pipette_radial (tracker/pipette_edit.py)')
+            R = {m.geom(n).id: 1e-3*float(v) for n, v in pr['geoms_R_mm'].items()}
+            self.pd_geoms = torch.as_tensor(list(R), device=dev); self.pd_gR = torch.as_tensor(list(R.values()), dtype=torch.float32, device=dev)
+            pk = [(k, R.get(int(m.pair_geom1[k]), 0.)+R.get(int(m.pair_geom2[k]), 0.)) for k in range(m.npair) if int(m.pair_geom1[k]) in R or int(m.pair_geom2[k]) in R]
+            self.pd_pairs = torch.as_tensor([k for k, _ in pk], device=dev); self.pd_pR = torch.as_tensor([x for _, x in pk], dtype=torch.float32, device=dev)
 
     def set_dr(self, dr, seed=12345):
         """dr keys, all optional, ranges [lo, hi] are factors unless stated: friction_hand_object, friction_furniture, friction_pipette_tube, object_mass, kp_g1, kv_g1, kp_hand, kv_hand (per joint), torque_limit (per joint),
@@ -246,6 +255,14 @@ class BimanualGpuEnv:
 
     def _sample_dr(self, ids, frames):
         d = self.dr; n = len(ids); nu = self.nu; mf, m0 = self.mf, self.m0; vec = self.dr_vec
+        if 'pipette_diameter' in d:   # (11-20) contact surface of the barrel moved by (s - 1) R: margin > 0 inflates, < 0 lets it sink in
+            x = self._uni((n,), d['pipette_diameter']); self.x_pdiam[ids] = x; I = ids[:, None]
+            gm = m0['geom_margin'][None].repeat(n, 1); gm[:, self.pd_geoms] += (x[:, None]-1)*self.pd_gR[None]; mf['geom_margin'][ids] = gm
+            pm = m0['pair_margin'][None].repeat(n, 1); pm[:, self.pd_pairs] += (x[:, None]-1)*self.pd_pR[None]; mf['pair_margin'][ids] = pm
+        if 'pair_margin' in mf:   # (11-23) penetration-allowance curriculum (tracker_env.set_pen_allow): its margin offsets on top of the diameter DR
+            if 'pipette_diameter' not in d: mf['geom_margin'][ids] = m0['geom_margin']; mf['pair_margin'][ids] = m0['pair_margin']
+            mo_ = getattr(self, 'x_moff', None)
+            if mo_ is not None: mf['geom_margin'][ids] += mo_['geom'][None]; mf['pair_margin'][ids] += mo_['pair'][None]
         if 'friction_hand_object' in d or 'friction_pipette_tube' in d:
             pf = m0['pair_friction'][None].repeat(n, 1, 1)
             if 'friction_hand_object' in d:
