@@ -1,0 +1,9 @@
+{
+ "camera": "ZED X Mini, head, GMSL port 0, serial 55808760 (dexsensor journal, 2026-11-10)",
+ "source": "Jetson /usr/local/zed/settings/SN55808760.conf, [LEFT_CAM_SVGA] and [STEREO] (factory calibration; read 2026-11-12)",
+ "resolution": [960, 600],
+ "K_opencv": [[367.79272801725, 0.0, 472.74002529711], [0.0, 367.77506544528, 301.01669426365], [0.0, 0.0, 1.0]],
+ "baseline_m": 0.049779240243396,
+ "depth_stream": "dexsensor sensors/head_camera/depth: NEURAL, rectified left view, float32 m, 0 = invalid, 0.1-8 m, confidence 50",
+ "note": "raw factory left-camera intrinsics; the SDK's rectified intrinsics are not published by dexsensor (sensors/head_camera/info does not answer). The scene's camera (perception/ego_holders.CAM) assumes fovy 80 deg -> f 357.5 px, centred: 2.9 % short and 7 px off in cx."
+}
