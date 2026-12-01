@@ -20,9 +20,10 @@ p.add_argument('--ka-s', type=float); p.add_argument('--khold-s', type=float); p
 p.add_argument('--w-path', type=float, default=.05); p.add_argument('--init-key', default='mean'); p.add_argument('--dr-only', default='', help='with --dr-center: these DR keys (comma list) keep their full range'); p.add_argument('--dr-center', action='store_true', help='physics fixed at the centre of every DR range (the training distribution\'s middle; e.g. kv_hand x3.15), no offsets, nominal placement'); p.add_argument('--dr', action='store_true', help='physics DR and placement as in the config (copies then = different DR draws)'); p.add_argument('--w-tilt', type=float, default=0., help='cost per 5 deg of the largest pipette tilt above --tilt-free during the regrasp'); p.add_argument('--tilt-free', type=float, default=15.)
 p.add_argument('--w-contact', type=float, default=0., help='(11-17) cost per control step and missing link while fewer than --min-links right-hand links press on the pipette (regrasp window + ramp): no free flight / single-point pivot'); p.add_argument('--min-links', type=int, default=2); p.add_argument('--drop-dist', type=float, default=.16)
 p.add_argument('--free-twist', action='store_true', help='(11-19 b) in-hand ROTATION error = the swing of the pipette axis only (the spin about its own axis is free: v20 asked for a 70 deg spin in 0.8 s that fingers cannot do)'); p.add_argument('--w-tilt-end', type=float, default=0., help='cost per deg of the final world tilt above --tilt-end-free'); p.add_argument('--tilt-end-free', type=float, default=3.)
+p.add_argument('--start-s', type=float, default=0., help='(11-26) reset every world to the reference state at this time instead of frame 0 (the glove reference cannot be replayed physically from 0)')
 p.add_argument('--copies', type=int, default=1, help='worlds per candidate (the GPU contact solve is not bit-reproducible: cost = mean over copies)'); p.add_argument('--out', type=Path, required=True)
 a0 = p.parse_args(); C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve()
-task = rel(C['task']); tj = json.loads((task/'task.json').read_text()); ramp = tj['regrasp']['final_grip']['ramp_s']
+task = rel(C['task']); tj = json.loads((task/'task.json').read_text()); ramp = tj.get('regrasp', {}).get('final_grip', {}).get('ramp_s') or [a0.ka_s, a0.khold_s]   # (11-26) tasks without a 'regrasp' build (glove line): --ka-s / --khold-s
 ka_s = a0.ka_s if a0.ka_s is not None else ramp[0]; kh_s = a0.khold_s if a0.khold_s is not None else ramp[1]
 ex = {k: v for k, v in C.get('extras', {}).items() if k != 'perturb'}
 if ex.get('holder') and not a0.dr: ex['holder'] = {**ex['holder'], 'stand_xy_mm': 0, 'stand_yaw_deg': 0, 'meas_xy_mm': 0, 'meas_yaw_deg': 0}
@@ -57,7 +58,7 @@ def rot_deg(A, B):
 
 @torch.inference_mode()
 def rollout(Kn, keep=False):
-    env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.zeros(N, dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
+    env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.full((N,), int(round(a0.start_s*100)), dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
     fail_k = torch.full((N,), -1, device=dev, dtype=torch.long); cdef = torch.zeros(N, device=dev); clow = torch.zeros(N, device=dev); path = torch.zeros(N, 2, device=dev); tmax = torch.zeros(N, device=dev); npath = 0; qs, cs, frs = [], [], []
     while True:
         k = int(env.frame[0]);

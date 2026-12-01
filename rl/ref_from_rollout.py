@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent; import os as _os
 ROOT = Path(_os.environ.get('G1PS_ROOT', str(HERE.parent/'deps_from_g1ps'))); sys.path[:0] = [str(HERE), str(HERE.parent/'tracker'), str(ROOT/'tools/rl')]
 import vega_res_env as E, build_kin_task as BK
 
-p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argument('opt', type=Path); p.add_argument('dst', type=Path); p.add_argument('--dr-center', action='store_true'); a0 = p.parse_args()
+p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argument('opt', type=Path); p.add_argument('dst', type=Path); p.add_argument('--dr-center', action='store_true')
+p.add_argument('--start-s', type=float, default=0., help='(11-26) roll out from the reference state at this time; frames before it keep the source reference (as opt_regrasp.py --start-s)'); a0 = p.parse_args(); K_S = int(round(a0.start_s*100))
 C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve(); src = rel(C['task'])
 ex = {k: v for k, v in C.get('extras', {}).items() if k != 'perturb'}
 if ex.get('holder'): ex['holder'] = {**ex['holder'], 'stand_xy_mm': 0, 'stand_yaw_deg': 0, 'meas_xy_mm': 0, 'meas_yaw_deg': 0}
@@ -39,8 +40,8 @@ def residual(k, dev):
 def run(env, with_knots):
     """all worlds; returns qpos (steps+1, N, nq), frames, step base frames, applied residual (world 0), end in-hand error vs the env's reference end"""
     N = env.num_envs; dev = env.device
-    env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.zeros(N, dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
-    Q = [env.qpos.cpu().numpy().copy()]; F = [0]; B = []; RES = []
+    env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.full((N,), K_S, dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
+    Q = [env.qpos.cpu().numpy().copy()]; F = [K_S]; B = []; RES = []
     while int(env.frame[0]) < env.nframes-1:
         k = int(env.frame[0]); act = torch.zeros(N, env.nu, device=dev)
         if with_knots: act[:, torch.as_tensor(sel, device=dev)] = residual(k, dev).clamp(-1, 1)[None]
@@ -61,6 +62,7 @@ for b, rr in zip(Bk, RES):
 r = dict(np.load(src/'reference.npz')); nfr = len(r['timestamps']); m = mujoco.MjModel.from_xml_path(str(src/'scene.xml'))
 # qpos at every frame: linear between the control-step states, free / ball joint quaternions normalised
 Qn = np.stack([np.interp(np.arange(nfr), F, Q[:, j]) for j in range(Q.shape[1])], 1)
+Qn[:K_S] = r['qpos_ref'][:K_S]   # (--start-s) the source reference before the rollout start
 for j in range(m.njnt):
     t = m.jnt_type[j]; a_ = int(m.jnt_qposadr[j])
     if t in (mujoco.mjtJoint.mjJNT_FREE, mujoco.mjtJoint.mjJNT_BALL):

@@ -49,18 +49,23 @@ class StudentCNN(Student):
     """(11-10) Student with the two wrist depth images (vega_extras depth cameras; int16 mm, 0 = invalid): one shared conv encoder per
     camera (the left image mirrored so both hands look alike), features concatenated with the normalised vector observation -> MLP.
     Optional auxiliary head: the held objects' axis points in the wrist frames (privileged in simulation; training signal only)."""
-    def __init__(self, nin, nout, hidden, hw, feat=64, aux=0, freeze_after=5e6):
+    def __init__(self, nin, nout, hidden, hw, feat=64, aux=0, freeze_after=5e6, cams=(0, 1)):
         super().__init__(nin, nout, hidden, freeze_after); H, W = hw; self.hw = (H, W)
+        # (12-02, user: "here we just use left wrist camera, one camera input to the student network should be enough") cams = the depth cameras
+        # the network takes (extras.student.depth.net_cams; vega_extras.DEPTH_CAMS order: 0 = wristcam_right, 1 = wristcam_left; in the relabelled
+        # L4 scene camera 0 is the PHYSICAL left wrist). Both are still rendered; the others are ignored.
+        self.cams = tuple(int(c) for c in cams); nc = len(self.cams)
         self.enc = nn.Sequential(nn.Conv2d(2, 16, 5, 2, 2), nn.ELU(), nn.Conv2d(16, 32, 3, 2, 1), nn.ELU(), nn.Conv2d(32, 32, 3, 2, 1), nn.ELU(), nn.Flatten())
         nflat = 32*((H+7)//8)*((W+7)//8); self.proj = nn.Sequential(nn.Linear(nflat, feat), nn.ELU())
-        dims = [nin+2*feat]+list(hidden); L = []
+        dims = [nin+nc*feat]+list(hidden); L = []
         for a, b in zip(dims[:-1], dims[1:]): L += [nn.Linear(a, b), nn.ELU()]
         L.append(nn.Linear(dims[-1], nout)); self.mlp = nn.Sequential(*L)
-        self.aux = nn.Sequential(nn.Linear(2*feat, 128), nn.ELU(), nn.Linear(128, aux)) if aux else None
+        self.aux = nn.Sequential(nn.Linear(nc*feat, 128), nn.ELU(), nn.Linear(128, aux)) if aux else None
 
     def features(self, img):
-        z = img.float()*1e-3; v = (z > 0).float(); d = ((z-.05)/.35).clamp(0, 1)*v                 # depth 5-40 cm -> 0..1, validity
-        x = torch.stack([d, v], 2); x = torch.cat([x[:, :1], x[:, 1:].flip(-1)], 1)                 # (N, 2 cams, 2 ch, H, W); left mirrored
+        z = img[:, list(self.cams)].float()*1e-3; v = (z > 0).float(); d = ((z-.05)/.35).clamp(0, 1)*v   # depth 5-40 cm -> 0..1, validity
+        x = torch.stack([d, v], 2)                                                                       # (N, cams, 2 ch, H, W)
+        x = torch.stack([x[:, i].flip(-1) if c == 1 else x[:, i] for i, c in enumerate(self.cams)], 1)   # camera 1 (left) mirrored
         N = x.shape[0]; f = self.proj(self.enc(x.flatten(0, 1))); return f.view(N, -1)
 
     def forward(self, x, img, with_aux=False):
@@ -116,6 +121,14 @@ def main():
                            naconmax_per_world=C['naconmax_per_world'], starts=C['starts'], **kw)
     dev = env.device; N = env.num_envs
     teacher = load_teacher(env, rel(C['teacher_config']), rel(C['teacher_ckpt']))
+    # (12-02, user: "directly let student learn that approach phase from the heuristic planner rather than let teacher learn it first") teacher_handoff_frame H:
+    # before reference frame H the "teacher" is the scripted approach planner = ZERO residual (the reference reach re-anchored to the measured pipette pose,
+    # extras.holder; its PD pull-back makes it a feedback planner), from H on the RL teacher. Label and teacher-driven execution both use this composite.
+    HF = C.get('teacher_handoff_frame')
+    # (12-02) also for a DIRECT student (user: no reference on the robot): its label is direct_label(env, at) = the planner's absolute command
+    # (re-anchored reference, zero residual) before H, the teacher's absolute command after; residual_go (gate) is not supported here
+    if HF is not None: assert not C['extras'].get('student', {}).get('residual_go'), 'handoff: plain residual or direct student'
+    if HF is not None and main0: print('teacher handoff: scripted approach planner (zero residual) before frame', HF, '->', C['teacher_ckpt'], 'after', flush=True)
     PR = C.get('perturb_ramp_iters'); P0 = float((C['extras'].get('perturb') or {}).get('scale', 1.))   # (11-12) hand pushes ramped in over iterations [i0, i1]
     push_scale = lambda it: P0 if not PR else P0*min(1., max(0., (it-float(PR[0]))/max(1., float(PR[1])-float(PR[0]))))
     if getattr(env, 'x_pert', None) is not None: env.x_pert['scale'] = push_scale(state['it'])
@@ -127,7 +140,8 @@ def main():
     if DX is None: stu = Student(nin, nout, C['hidden']).to(dev)
     else:
         aux_w = float(DX['cfg'].get('aux_inhand', 0.)); naux = 36 if aux_w > 0 else 0
-        stu = StudentCNN(nin, nout, C['hidden'], (DX['H'], DX['W']), aux=naux).to(dev)
+        stu = StudentCNN(nin, nout, C['hidden'], (DX['H'], DX['W']), aux=naux, cams=DX['cfg'].get('net_cams', (0, 1))).to(dev)
+        if main0: print('student CNN: depth cameras', stu.cams, flush=True)
     if not latest.exists() and C.get('warm_from'):   # (11-18) partial warm start: the tensors whose names start with warm_prefixes and shapes match
         src = torch.load(rel(C['warm_from']), map_location=dev, weights_only=False)['student']; sd_ = stu.state_dict(); got = []
         for k_, v_ in src.items():
@@ -198,6 +212,7 @@ def main():
             with torch.inference_mode():
                 for _ in range(T):
                     at = teacher().clamp(-1, 1); xs = env.obs_actor.clone(); i = torch.arange(ptr, ptr+N, device=dev) % B
+                    if HF is not None: at = torch.where((env.frame < HF)[:, None], torch.zeros_like(at), at)   # (12-02) planner label / action before the handoff
                     if DIRECT:   # label = the teacher's command as an absolute one; student-driven worlds execute the student's absolute command / go
                         lab = (X.direct_label(env, at)-dmu)/dsd; ys = stu_act(); gat, glab = X.gate_label(env)
                         env.x_dmask = ~use_t; env.x_dcmd = dmu+dsd*torch.where(use_t[:, None], lab, ys[:, :nu]); env.x_go = ys[:, nu] > 0

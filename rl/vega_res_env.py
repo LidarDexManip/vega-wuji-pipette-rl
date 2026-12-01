@@ -89,7 +89,8 @@ class BimanualGpuEnv:
         self.cfg.update(nconmax=self.nconmax, njmax=self.njmax, naconmax=self.naconmax)
         # (11-05, default off) obs_mode 'deployable': the actor sees only joint encoders, previous action and the reference tables; object and plunger state go to the critic. dr: domain randomisation, see set_dr
         self.obs_mode = obs_mode; self.dr = None; self.dr_on = dr is not None
-        self.dr_fields = DR_FIELDS+(('geom_margin', 'pair_margin') if dr is not None and ('pipette_diameter' in dr or getattr(self, '_margin_fields', False)) else ())   # (11-20) per-world contact margins only when used ((11-23) or for tracker_env's penetration curriculum)
+        self.dr_fields = DR_FIELDS+(('geom_margin', 'pair_margin') if dr is not None and ('pipette_diameter' in dr or getattr(self, '_margin_fields', False)) else ())
+        if dr is not None and getattr(self, '_solimp_fields', False): self.dr_fields = self.dr_fields+('pair_solimp',)   # (11-24) tracker_env soft-contact allowance   # (11-20) per-world contact margins only when used ((11-23) or for tracker_env's penetration curriculum)
         if obs_mode != 'full': self.cfg['obs_mode'] = obs_mode
         if dr is not None: self.cfg['dr'] = {k: v for k, v in dr.items() if k != 'arm_gains'}
         # (11-05, both default off = unchanged) thumb_press_scale: factor on the residual of the four right thumb actuators while the step's first frame is in the press gate (phase 2);
@@ -190,7 +191,13 @@ class BimanualGpuEnv:
         X.student_init(self); X.multi_init(self)   # (11-13) multi_init: composite (two-tube) tasks only
         self.ep_stats = self._new_stats()
         self._capture()
-        self.reset_envs(torch.ones(N, dtype=torch.bool, device=dev))
+        fs_ = (extras or {}).get('first_start_s')   # (11-29, user picked) [from, to] s: ONLY the first episode of each world starts at a random
+        if fs_:                                      # valid frame in that window (later resets: the starts as configured), so a single start
+            v_ = np.load(self.task/'valid_starts.npy')   # frame does not keep all worlds in lockstep (each PPO batch one 0.5 s slice of the reference)
+            v_ = v_[(v_ >= round(float(fs_[0])*100)) & (v_ <= round(float(fs_[1])*100)) & (v_+self.frame_step <= self.nframes-1)]; assert len(v_), fs_
+            v_ = torch.as_tensor(v_, device=dev).long()
+            self.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=v_[torch.randint(len(v_), (N,), device=dev, generator=self.gen)])
+        else: self.reset_envs(torch.ones(N, dtype=torch.bool, device=dev))
         self.obs = self._observe()
         if obs_mode == 'deployable': self._observe_deployable()
 
@@ -212,6 +219,7 @@ class BimanualGpuEnv:
             if (a in pip and b in tube) or (b in pip and a in tube): pt.append(k)
         self.pair_ho = torch.as_tensor(ho, device=dev); self.pair_pt = torch.as_tensor(pt, device=dev)
         self.geom_furn = torch.as_tensor([g for g in range(m.ngeom) if m.geom_bodyid[g] == 0 and (m.geom_contype[g] or m.geom_conaffinity[g])], device=dev)   # Vega DAID scene: furniture proxies on the world body
+        fs_ = set(self.geom_furn.tolist()); self.pair_hf = torch.as_tensor([k for k in range(m.npair) if int(m.pair_geom1[k]) in fs_ or int(m.pair_geom2[k]) in fs_], dtype=torch.long, device=dev)   # (11-24) explicit hand-furniture pairs (tracker/add_hand_table_pairs.py)
         self.pip_bodies = torch.as_tensor(sorted(pip), device=dev); self.tube_bodies = torch.as_tensor(sorted(tube), device=dev)
         self.obj_dofs = {s: torch.arange(self.obj_v[s], self.obj_v[s]+6, device=dev) for s in SIDES}; self.pelvis = m.body('base_link').id
         self.act_jid = torch.as_tensor(m.actuator_trnid[:, 0], device=dev); self.arm_ids = (~self.finger_mask).nonzero().squeeze(-1); self.fing_ids = self.finger_mask.nonzero().squeeze(-1)
@@ -231,9 +239,14 @@ class BimanualGpuEnv:
         joint_offset_g1 / joint_offset_hand (rad, +- per joint per episode: encoder zero error, ramped in over offset_ramp_s from a reset), cmd_skew_s (hand command vs arm command, +- s per episode), action_delay_steps [lo, hi] (control steps on the residual only),
         obs_q_std_g1, obs_q_std_hand, obs_v_std_g1 (actor observation noise), object_start_xy_mm, object_start_yaw_deg (object in its rack / stand before its first grasp), base_xy_mm (robot base vs world, +- per axis, ramped), arm_gains {kp: [nu], kv: [nu]} (absolute gains on the waist and arm actuators, before the factors)."""
         if not self.dr_on: raise RuntimeError('env built without dr')
+        self.x_tors_rng = None
         if 'torsion_hand_object' in dr and len(self.pair_ho):   # (11-18) torsional friction of the hand-object pairs [m], before the friction factor
             if not hasattr(self, 'm0_tors'): self.m0_tors = self.m0['pair_friction'][self.pair_ho, 2].clone()
-            self.m0['pair_friction'][self.pair_ho, 2] = float(dr['torsion_hand_object'])   # (scene: 0.15 = ~40x a fingertip patch radius)
+            t_ = dr['torsion_hand_object']
+            if isinstance(t_, (list, tuple)):   # (12-01, user picked "torsion range per world"): [lo, hi] m, LOG-uniform per world at every reset (_sample_dr);
+                self.x_tors_rng = (math.log(float(t_[0])), math.log(float(t_[1])))   # the L4 policies needed the thickened scene's 0.15 (0.005: 64 / 64 dropped)
+                self.x_tors = torch.full((self.num_envs,), float(self.m0['pair_friction'][self.pair_ho, 2].mean()), device=self.device)
+            else: self.m0['pair_friction'][self.pair_ho, 2] = float(t_)   # (scene: 0.15 = ~40x a fingertip patch radius)
         for k, v in self.mf.items(): v[:] = self.m0[k]
         self.dr = dict(dr); self.gen_dr.manual_seed(seed); self.joff.zero_(); self.skew.zero_(); self.adelay.zero_(); self.dr_vec.zero_(); self.base_off = None
         self.offset_ramp = float(dr.get('offset_ramp_s', .5)); self.obs_noise = {k: dr[k] for k in ('obs_q_std_g1', 'obs_q_std_hand', 'obs_v_std_g1') if k in dr}
@@ -263,8 +276,10 @@ class BimanualGpuEnv:
             if 'pipette_diameter' not in d: mf['geom_margin'][ids] = m0['geom_margin']; mf['pair_margin'][ids] = m0['pair_margin']
             mo_ = getattr(self, 'x_moff', None)
             if mo_ is not None: mf['geom_margin'][ids] += mo_['geom'][None]; mf['pair_margin'][ids] += mo_['pair'][None]
-        if 'friction_hand_object' in d or 'friction_pipette_tube' in d:
+        if 'friction_hand_object' in d or 'friction_pipette_tube' in d or getattr(self, 'x_tors_rng', None) is not None:
             pf = m0['pair_friction'][None].repeat(n, 1, 1)
+            if getattr(self, 'x_tors_rng', None) is not None:   # (12-01) per-world torsion [m], log-uniform, set before the friction factor scales it
+                t_ = torch.exp(self._uni((n,), self.x_tors_rng)); pf[:, self.pair_ho, 2] = t_[:, None]; self.x_tors[ids] = t_
             if 'friction_hand_object' in d:
                 x = self._uni((n,), d['friction_hand_object'])
                 if 'friction_hand_object_low' in d:   # (11-15, pickup) this fraction of worlds draws from the low range (hard cases oversampled)
@@ -274,6 +289,8 @@ class BimanualGpuEnv:
             mf['pair_friction'][ids] = pf
         if 'friction_furniture' in d:
             gf = m0['geom_friction'][None].repeat(n, 1, 1); x = self._uni((n,), d['friction_furniture']); gf[:, self.geom_furn] *= x[:, None, None]; mf['geom_friction'][ids] = gf; vec[ids, 1] = x
+            if len(self.pair_hf):   # (11-24) explicit hand-furniture pairs: the same furniture factor (default contacts got it via the geom friction)
+                pf_ = mf['pair_friction'][ids]; pf_[:, self.pair_hf] = m0['pair_friction'][self.pair_hf][None]*x[:, None, None]; mf['pair_friction'][ids] = pf_
         if 'object_mass' in d:
             for j, (bd, s) in enumerate(((self.pip_bodies, 'right'), (self.tube_bodies, 'left'))):
                 x = self._uni((n,), d['object_mass']); vec[ids, 3+j] = x; I = ids[:, None]
@@ -348,7 +365,8 @@ class BimanualGpuEnv:
         if getattr(self, 'x_noprev', False): self.h_a.zero_()   # (11-18 f) extras.student.prev_out false: no previous-output inputs (they invited copying its own
         parts = [x[i] for i in range(H) for x in (self.h_q, self.h_v, self.h_a)]   # output: jitter fed back, 6-11 cm off the teacher's states); same layout, zeros
         if getattr(self, 'x_noref', False):   # (11-18) extras.student.obs 'no_ref': no reference inputs, only the episode progress (vega_extras.student_init)
-            parts.append((self.clip_prog[k] if self.clip_prog is not None else k.float()/last)[:, None])
+            if getattr(self, 'x_noref_prog', True): parts.append((self.clip_prog[k] if self.clip_prog is not None else k.float()/last)[:, None])   # (12-02) optional
+        elif getattr(self, 'x_noreftab', False): pass   # (12-02) extras.student.ref_obs false: no reference tables / phase / progress (vega_extras.student_init)
         else:
             for o in OFFSETS:
                 j = (k+o*self.frame_step).clamp(max=last); parts += [self.q_ref_act[j], self.ctrl_frame[j]]
@@ -432,7 +450,7 @@ class BimanualGpuEnv:
         r = a*self.scale
         if self.thumb_press_scale is not None:
             inp = self.press[self.frame.clamp(max=self.nframes-1)]; r[:, self.rthumb] = torch.where(inp[:, None], r[:, self.rthumb]*self.thumb_press_scale, r[:, self.rthumb])
-        r = X.smooth_residual(self, X.arm_freeze(self, r))   # (11-18 g) extras.arm_freeze: no arm residual from from_s on
+        r = X.smooth_residual(self, X.side_freeze(self, X.arm_freeze(self, r)))   # (11-18 g) extras.arm_freeze: no arm residual from from_s on; (11-24) extras.active_sides
         self.res = r; self.prev_a = a
         rapp = r
         if self.dr is not None and self.a_buf is not None:   # (11-05) residual latency in control steps
@@ -531,14 +549,17 @@ class BimanualGpuEnv:
             g_ = lambda n_: float(tw.get(f'{n_}_{s}', tw[n_]))   # (11-20) per-side override, e.g. world_right: 0 (no pipette tracking in the world frame)
             tww_ = self._track_w_windows()   # (11-20 i) time windows that scale tracking terms, extras.track_w_windows
             e_ = {n_: (g_(n_)*tww_[(s, n_)][k] if (s, n_) in tww_ else g_(n_)) for n_ in ('object', 'link', 'joint', 'wrist', 'world')}
+            if s not in getattr(self, 'x_sides', SIDES): e_ = {n_: 0. for n_ in e_}   # (11-24) extras.active_sides: no tracking of an inactive side
             reward += e_['object']*obj_t+e_['link']*link_t+e_['joint']*joint_t+e_['wrist']*wrist_t+e_['world']*world_t
             v = self.qvel[:, self.obj_v[s]:self.obj_v[s]+6]
             conds = torch.stack([pos > .05, ang > math.pi/4, axis_err.max(1).values > .05, wpos > .05, wang > math.pi/4,
                                  O[:, 2, 3] < .06, v[:, :3].norm(dim=-1) > 10, v[:, 3:].norm(dim=-1) > 500, ~finite], 1)
+            if s not in getattr(self, 'x_sides', SIDES): conds = torch.cat([torch.zeros_like(conds[:, :-1]), conds[:, -1:]], 1)   # (11-24) inactive side: only the non-finite check
             if s == 'right' and getattr(self, 'x_relgate', None) is not None:   # (11-18) relative checks only once the hand is at the pipette
                 gr = self.x_relgate[k]; conds = torch.cat([conds[:, :3] & gr[:, None], conds[:, 3:]], 1)
             if s == 'right' and getattr(self, 'x_trelax', None) is not None:   # (11-17) regrasp window: only a real drop terminates
                 g = self.x_trelax[k]; drop = (O[:, :3, 3]-W[:, :3, 3]).norm(dim=-1) > float(self.xcfg['term_relax'].get('drop_dist_m', .16))
+                if getattr(self, 'x_trelax_z', None) is not None: drop = drop | (self.x_trelax_zg[k] & (O[:, 2, 3] < self.x_trelax_z))   # (11-24) term_relax.min_rise_m
                 conds = torch.cat([torch.where(g, drop, conds[:, 0])[:, None], conds[:, 1:5] & ~g[:, None], conds[:, 5:]], 1)
             any_ = conds.any(1); first = torch.argmax(conds.int(), 1)
             reasons[:, j] = torch.where(any_, first+1, 0)
@@ -548,11 +569,20 @@ class BimanualGpuEnv:
         smooth = (r-self.prev).pow(2).sum(1)+(r-2*self.prev+self.prev2).pow(2).sum(1)
         depth = -self.qpos[:, self.pl_q]; dref = self.plunger_ref[k]
         pl_t = torch.where(self.press[k], self.cfg['plunger_weight']*torch.exp(-((depth-dref)/self.cfg['plunger_sigma'])**2), torch.zeros_like(depth))
-        reward = reward-.01*smooth+pl_t
+        # (11-29, user: "try one with only amp and final pose ... only positive reward terms") extras.w.smooth (default .01 = as before)
+        reward = reward-float(self.xcfg['w'].get('smooth', .01))*smooth+pl_t
         ex_, xi_ = X.reward(self, r, k); reward = reward+ex_; info['extras'] = xi_
         info['reward_unscaled'] = reward
         info['plunger_depth_m'] = depth; info['plunger_ref_m'] = dref; info['plunger_term'] = pl_t; info['smooth'] = smooth
         fail = (reasons > 0).any(1)
+        # (11-25) survival shaping (extras.w, default 0 = off): + w.alive every step, - w.term_fail once on the step a trainer failure
+        # ends the episode. Without them, a start before the grasp whose per-step reward is negative (min_contacts / band costs; reference
+        # replay itself: -0.2 / step at 2.6-4.5 s) is best ended at once: kin_p01g1b knocked the pipette away within 0.2 s.
+        Wx_ = self.xcfg['w']
+        if float(Wx_.get('alive', 0.)) or float(Wx_.get('term_fail', 0.)):
+            one_, ff_ = torch.ones_like(reward), fail.float()
+            reward = reward+float(Wx_.get('alive', 0.))*one_-float(Wx_.get('term_fail', 0.))*ff_
+            info['extras'] = {**(info.get('extras') or {}), 't_alive': one_, 'p_term_fail': ff_}
         gh_ = getattr(self, 'x_gate_hold', None)
         G_ = getattr(self, 'x_gate', None)
         if G_ is not None and G_.get('align_w') and G_.get('g_descent') is not None:   # (11-18 d) dense pre-descent alignment shaping: from align_from_s

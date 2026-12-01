@@ -1,0 +1,441 @@
+{
+ "task": "../../tasks/task_p01L4vtec_left_take4",
+ "out": "../runs/kin_p01L4agMCEAd4c_left_g3",
+ "num_envs": 4096,
+ "max_env_steps": 800000000.0,
+ "wall_hours": 14.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": {
+  "kp_g1": [
+   0.5,
+   2.0
+  ],
+  "kv_g1": [
+   0.7,
+   1.4
+  ],
+  "kv_g1_x_sqrt_kp": [
+   0.95,
+   1.4
+  ],
+  "arm_delay_ticks": [
+   3,
+   5
+  ],
+  "arm_tau_j34": [
+   0.025,
+   0.05
+  ],
+  "arm_tau_other": [
+   0.18,
+   0.32
+  ],
+  "arm_ff_j34": [
+   0.85,
+   1.0
+  ],
+  "arm_ff_other": [
+   0.58,
+   0.75
+  ],
+  "joint_offset_g1": 0.01,
+  "kp_hand": [
+   0.75,
+   1.25
+  ],
+  "kv_hand": [
+   0.75,
+   1.25
+  ],
+  "frictionloss_hand": [
+   0.008,
+   0.04
+  ],
+  "joint_offset_hand": 0.02,
+  "friction_hand_object": [
+   0.4,
+   2.3333
+  ],
+  "torsion_hand_object": [
+   0.005,
+   0.15
+  ],
+  "friction_pipette_tube": [
+   0.7,
+   1.3
+  ],
+  "object_mass": [
+   0.8,
+   1.2
+  ],
+  "pipette_diameter": [
+   0.9,
+   1.1
+  ]
+ },
+ "init_std": 0.1,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.0,
+   "elbow_height": 0.0,
+   "joint_margin": 0.0,
+   "finger_jerk": 0.0,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 0.0,
+   "goal": 100.0,
+   "smooth": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 3.48,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 3.48,
+   "radial_from_s": 3.48,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 5.23,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "to_s": 5.0
+  },
+  "term_relax": {
+   "from_s": 3.28,
+   "to_s": 10.74,
+   "drop_dist_m": 0.16,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 4.73
+  },
+  "min_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 3.12
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.43,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "goal": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "held_dist_m": 0.14,
+   "lift_min_m": 0.05,
+   "inhand_pos_sigma_mm": [
+    10.0,
+    30.0,
+    100.0
+   ],
+   "inhand_rot_sigma_deg": [
+    10.0,
+    30.0
+   ],
+   "upright_sigma_deg": [
+    10.0,
+    45.0
+   ],
+   "grip_sigma_rad": [
+    0.12,
+    0.4,
+    1.0
+   ],
+   "parts": {
+    "inhand": 2.0,
+    "upright": 1.0,
+    "grip": 0.0,
+    "wrist": 1.0,
+    "tips": 0.0,
+    "cgraph": 8.0,
+    "imesh": 4.0,
+    "touch": 8.0
+   },
+   "target": "tracker/grips/p01_left4v_final_v15m.npz",
+   "wrist_pos_sigma_mm": [
+    20.0,
+    60.0
+   ],
+   "wrist_rot_sigma_deg": [
+    15.0,
+    45.0
+   ],
+   "from_s": 5.0,
+   "imesh_kappa": 30.0,
+   "imesh_n_obj": 50,
+   "imesh_sigma_mm": [
+    3.0,
+    10.0,
+    30.0
+   ],
+   "cgraph_pos_sigma_mm": [
+    10.0,
+    30.0,
+    100.0
+   ],
+   "cgraph_rot_sigma_deg": [
+    15.0,
+    45.0,
+    120.0
+   ]
+  },
+  "first_start_s": [
+   3.3,
+   10.74
+  ],
+  "perturb": {
+   "rate_hz": 0.2,
+   "force_n": [
+    2.0,
+    15.0
+   ],
+   "torque_nm": [
+    0.0,
+    0.5
+   ],
+   "dur_s": [
+    0.1,
+    0.4
+   ],
+   "bodies": [
+    "right_wrist"
+   ],
+   "start_delay_s": 0.5,
+   "scale": 1.0
+  }
+ },
+ "seed": 190,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 1.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.1,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 0.6,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": [
+   200000000.0,
+   500000000.0
+  ],
+  "fine_ramp_steps": null
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "(12-01) kin_p01L4agMCEAd4c_left_g3 = kin_p01L4agMCEAd3c_left_g3 with goal part touch 3 -> 8 (user: \"add more touch weight for L4agMCEAd3c\"; at 5e8 with DR Ad3c had only 3.5 -> 4.0 / 11 target links pressing in training and no gain over Ad2c, 26 vs 34 / 64 standard). Goal weights inhand 2 / upright 1 / wrist 1 / cgraph 8 / imesh 4 / touch 8 (touch 33 %, upright 1/24). WARM RESTART from L4agMCEAd3c's latest (policy, critic, AMP), SD1 GPU 4 in place of L4agMCEAd3c. Parent note: (12-01) kin_p01L4agMCEAd3c_left_g3 = kin_p01L4agMCEAd3_left_g3 on the reference CUT AT 10.74 s (user: \"I think the reference should be cut to 10.74s not over 14s\"; picked \"All four, warm restart\"): task tasks/task_p01L4vtec_left_take4 (tracker/cut_task.py from task_p01L4vte_left_take4: frames 1461 -> 1075; after 10.74 s the take-4 reference had the thumb moving to the plunger, the index re-seating, the pipette lowered 1.7 cm and a 2 s static hold); episodes 3.3-10.74 s; term_relax.to_s, first_start_s and the contact windows 14.6 -> 10.74. WARM RESTART from kin_p01L4agMCEAd3_left_g3's latest (policy, critic, AMP). Parent note: (12-01) kin_p01L4agMCEAd3_left_g3 = kin_p01L4agMCEAd2_left_g3 + goal part TOUCH 3 (user: \"sure, add touch term\"; only touch, not the joint-angle term): fraction of v15m's 11 contact links (10 finger links + the palm on the ejector) actually pressing on the pipette (normal force > 0.1 x its weight, rl/vega_extras.py contacts), gated as grip; at L4agMCEAd2 4e8 middle_middle and ring_proximal_abd sat ~6 mm off the barrel (cgraph finest kernel 10 mm barely changes there). Goal weights now inhand 2 / upright 1 / wrist 1 / cgraph 8 / imesh 4 / touch 3 (touch 16 %). WARM RESTART from L4agMCEAd2's latest (policy, critic, AMP D1), SD1 GPU 4 in place of L4agMCEd (user picked \"Warm restart of MCEAd2, replace MCEd\"). Parent note: (12-01) kin_p01L4agMCEAd2_left_g3 = kin_p01L4agMCEAd_left_g3 with the 6 pipette-in-wrist AMP features DROPPED (pip_x_w / pip_y_w / pip_z_w, pip_zax_x / _y / _z; user picked \"B: drop them\": absolute, over the whole episode they pulled the hand back toward the demos' grip height, -11 mm vs v15m +75; L4agMCEA slid +64 -> +41 mm after the regrasp). AMP now: finger dq + finger velocities + the 6 pipette-since-rest features; discriminator input 84 -> 72, so a NEW discriminator. WARM RESTART of L4agMCEAd (user picked \"Both, warm restart\"): policy + critic + optimizer from its latest checkpoint, VOC state kept. Parent note: (12-01) kin_p01L4agMCEAd_left_g3 = kin_p01L4agMCEA_left_g3 + domain randomization, groups 1 / 2 / 3 / 6 of the earlier p01 set (user: \"maybe it's time for L4agMCE and L4agMCEA to add some randomization of 1,2,3 and 6 you previously mentioned\"; values as kin_p01g1c_g3): (1) arm actuator kp_g1 [0.5, 2] / kv_g1 [0.7, 1.4] / kv_g1_x_sqrt_kp [0.95, 1.4], arm_delay_ticks [3, 5], arm_tau_j34 / _other, arm_ff_j34 / _other, joint_offset_g1 0.01; (2) hand kp / kv [0.75, 1.25], frictionloss_hand [0.008, 0.04], joint_offset_hand 0.02; (3) friction_hand_object [0.4, 2.33], torsion_hand_object [0.005, 0.15] m LOG-UNIFORM PER WORLD (user picked \"torsion range per world\": the thickened scene has 0.15, ~40x a fingertip patch; with 0.005 L4agMCE 3.5e8 dropped 64 / 64 at 4.46 s; full ranges kept for the friction factor and the arm lag, user picked), friction_pipette_tube [0.7, 1.3], object_mass [0.8, 1.2], pipette_diameter [0.9, 1.1]; (6) extras.perturb wrist pushes 0.2 Hz, 2-15 N, 0-0.5 Nm, 0.1-0.4 s. NOT added: placement / measurement (holder, base_z, object_start) and obs_stale. Policy + critic shapes unchanged (the critic sees the policy obs, not dr_vec, as deployable is off), so it WARM STARTS (policy, critic, optimizer, AMP) from kin_p01L4agMCEA_left_g3's latest checkpoint. Parent note: (12-01) kin_p01L4agMCEA_left_g3 = kin_p01L4agMCE_left_g3 (pipette with the ejector, 11-link contact graph) with a RELATIVE-MOTION finger AMP (user: \"I think we pull out AMP a bit too earlier ... instead of absolute motion of finger joint, a relative motion from the last timestep plus the velocity is a better way to do AMP and can be used for the entire episode rather than taking out before 5cm lift\"; picked \"Finger motion + current pipette\" and \"Share GPU 4\"): amp.finger_rel true (tracker/amp.py: the discriminator sees dq = q_t+1 - q_t of the 20 finger joints + the finger velocities at t and t+1, no absolute finger angles), amp.mask_fingers_lifted_m removed (was 0.05), amp.until_s null (was 11.1: AMP over the whole 3.3-14.6 s episode); the 12 pipette features unchanged (absolute: pipette motion since rest + position / axis in the wrist frame). NEW DISCRIMINATOR from scratch (input changed); policy WARM START from kin_p01L4agMC2_left_g3/model_200048640.pt (as L4agMCE, the A/B partner on the same GPU). Parent note: (12-01) kin_p01L4agMCE_left_g3 = kin_p01L4agMC2_left_g3 with the tip EJECTOR back on the pipette (user: \"maybe put the ejector back on the pipette\" + \"and make a new contact graph based on this\"; the v15 / v15m grip rests the palm on the ejector button, without it the palm is 8.3 mm off the barrel and L4agMC2 held with the fingers only). TASK tasks/task_p01L4vte_left_take4 = task_p01L4vt_left_take4 + tracker/pipette_edit.py --restore-ejector tasks/task_kin_noprior_press_lr/scene.xml (4 collision hulls + visual + 134 pairs, pair parameters from vt), contact_ref and valid starts rebuilt (729 / 729). NEW CONTACT GRAPH: goal_graph_init recomputes v15m's contact links in this scene, now 11 = the 10 finger links + the palm (right_wrist, on the ejector); the interaction mesh's 50 pipette points are re-sampled from the pipette with the ejector. WARM START from kin_p01L4agMC2_left_g3/model_200048640.pt + amp (64/64 at 2e8). Everything else = L4agMC2 (std cap 0.5, entropy 0). Parent note: (11-30) kin_p01L4agMC2_left_g3 = kin_p01L4agMC_left_g3 with the action std capped (user picked \"Stop, add std cap\": at L4agMC 2e8 0/64 met the standard, tilt p50 37.5 deg, and the action std grew ~2x per 3e7 steps, 1.8 at 1e8 -> 16.8 at 2.1e8 -> 40 at 8e8, the same in L4ag / L4agM: entropy 0.003 with clipped actions and no cap). max_action_std 0.5 and entropy_coef 0 as kin_p01L4tf6_left_g3; WARM START again from kin_p01L4agM_left_g3/model_100073472.pt + amp_model_100073472.pt with the per-dimension std_param reset to 0.2 (it was 0.46-0.72+ in that checkpoint). Rewards unchanged (goal 100: cgraph 8, imesh 4, inhand 2, upright 1, wrist 1; AMP w 30). Parent note: (11-30) kin_p01L4agMC_left_g3 = kin_p01L4agM_left_g3 + the contact pose graph at a high weight (user: \"add more weight of contact pose graph in pipette frame\"; picked cgraph 8 = half of the goal, and a warm start replacing L4agM): goal.parts cgraph 0 -> 8 (imesh 4, inhand 2, upright 1, wrist 1; v15m's 10 contact points as 6D frames in the PIPETTE frame, see goal_graph_init), cgraph rotation kernel widened to 15 / 45 / 120 deg (at L4agM 1e8 the contact frames were 80 mm / 124 deg off, where 15 / 45 gives ~0), position 10 / 30 / 100 mm. L4agM 1e8: 54/64 upright (tilt p50 9.0), but gripping at -15 mm along the pipette (v15m +75), 4/10 v15m contact links, thumb wrapped. WARM START from kin_p01L4agM_left_g3/model_100073472.pt + amp_model_100073472.pt (state env_steps 1.0e8, VOC 0, wall 0, new wandb run). Parent note: (11-30) kin_p01L4agM_left_g3 = kin_p01L4agG_left_g3 with the final grip as the INTERACTION MESH of TopoRetarget (arXiv 2606.16272; user: \"could you use the method proposed in this paper to do pose graph?\") instead of tips + cgraph: goal.parts tips 0, cgraph 0, NEW imesh 4 (rl/vega_extras.py imesh_init: 21 hand keypoints right_baseline_kp_0..20 + 50 farthest-point pipette collision-mesh points, pipette frame; Delaunay edges of the v15m target; w_ij = exp(-30 |v_i - v_j|) normalised per vertex (Eq. 5); Laplacian D_i = sum_j w_ij (v_i - v_j) (Eq. 6); E = mean_i |D_i - D_i*|^2 (Eq. 7); reward = mix kernel of sqrt(E), sigma 3 / 10 / 30 mm; gated as grip). The paper uses E_IM as a retargeting energy (with a bone-direction prior and penetration constraints), not as an RL reward; here it scores the final grasp. Calibration (RMS Laplacian error): v15m fingers +10 / +20 / +30 deg 4.9 / 9.9 / 15.0 mm, take-4 reference end 18.3 mm, L4ag 1e8 end 34.3 mm. Everything else = L4agG. From scratch. Parent note: (11-30) kin_p01L4agG_left_g3 = kin_p01L4ag_left_g3 with the final-grip goal as a POSE GRAPH instead of finger joint angles (user: \"replace the final goal term, which is the final pose graph of fingertips to the wrist in 6d and contact points pose graph as well, this should apply all the time like the finger pose do\"; L4ag 1e8 had the fingers 17 deg from v15m with the thumb raised like v15m, but the pipette touched only the index tip and the wrist vs 10 links at v15m). goal.parts grip 2 -> 0, NEW tips 2 (the 5 fingertip bodies' 6D poses in the wrist frame vs v15m: 0.5 position kernel 10/30/100 mm + 0.5 rotation 15/45 deg, mean over tips) and NEW cgraph 2 (the 10 hand links touching the pipette at v15m: each one's mean contact point, fixed on the link, as a 6D frame = point + link orientation in the PIPETTE frame vs v15m, same kernels, mean over links); both gated like grip (held + lifted >= 5 cm, goal from 5.0 s). Everything else = L4ag (only goal + AMP rewards, no ConsMimic, starts [330] with first_start_s [3.3, 14.6]). From scratch; replaces L4ag on SD1 GPU 4 (user). Parent note: (11-29) kin_p01L4ag_left_g3 (user: \"could we try one with only amp and final pose, this one has only positive reward term\"; the AMP paper's r = w_G r^G + w_S r^S, no alive term) = kin_p01L4hcmF_left_g3 with EVERY extras.w term 0 except goal 100 (alive, term_fail, contacts, bands, posture, pip_upright, ... all 0), the hard-coded action-smoothness penalty off (new extras.w.smooth 0, default .01), and NO ConsMimic (plain sum: in L4hcmF lambda sat at the floor, sigma 0.18, so AMP had 82% of the advantage). Reward = goal (w 100, mirrored v15, from 5 s, parts inhand 2 / upright 1 / grip 2 / wrist 1, grip sigma [0.12, 0.4, 1.0]) + AMP (w 30, logit reward = softplus(D) / softplus(1) in [0, 1.5], until 11.1 s, fingers masked once lifted 5 cm): both >= 0, so early termination (drop etc., unchanged) is the only failure signal, as in the paper. START (user: \"could we start with the moment where the hand's already grab top of the pipette on the table like episode 4 in 10 demonstration do\"): every episode starts at reference frame 330 (3.3 s: fingers closed on the pipette lying on the table, lift 3.38 s) with the reference state + velocity, instead of uniform RSI over all 729 valid starts (L4hcmF); episodes run 3.3-14.6 s on the reference clock (goal from 5.0 s, AMP until 11.1 s, drop termination from 3.28 s, >= 5 cm rise by 4.73 s). extras.first_start_s [3.3, 14.6] (user picked after a first launch that kept the worlds in lockstep, aborted at 2.9e7, run dir kept as kin_p01L4ag_left_g3_lockstep_aborted): only the FIRST episode of each world starts at a random valid frame in 3.3-14.6 s, every later one at 3.3 s. FROM SCRATCH (new discriminator), VOC 1 -> 0 over 2e8-5e8 as L4hcm, 8e8 steps. CAPS action regulariser (policy loss, not a reward) kept. Parent note: (11-28) kin_p01L4hcmF_left_g3 = kin_p01L4hcmG_left_g3 (fingers x2, lambda floor 1.5, resumed from kin_p01L4hcm model_600047616) + the two finger fixes the user picked (\"sure do 1 and 2\"; the 10 left demos all end 32-37 deg from the mirrored v15 fingers, so AMP kept the fingers on the demo grip and L4hcmG stayed at 33 deg through 8e8): (1) amp.mask_fingers_lifted_m 0.05: once the pipette is >= 5 cm above its rest the discriminator sees the finger angles / velocities as the demo mean, in the demos and in sim alike; (2) goal grip_sigma_rad [0.12, 0.4] -> [0.12, 0.4, 1.0] (a pull at 33 deg). ConsMimic v* / EMA reset at the resume, lambda -1.5. (11-27) kin_p01L4hcmG_left_g3 = kin_p01L4hcm_left_g3 fine-tuned from its best checkpoint model_600047616 (60/64; latest / amp / cm copied into this run dir, env_steps 6.0e8 -> 9e8) with more weight on the final finger pose (user: \"add a little bit more weight on final hand finger pose goal, I think it reaches right height to the pipette but the finger pose isn't exactly the same as the v15 final\"; at 6e8-8e8 the fingers were 31-33 deg mean |dq| from mirrored v15). goal.parts.grip 1 -> 2 (share 1/5 -> 2/6). consmimic.lambda_max 3 -> 1.5 (user picked: at 6e8 lambda sat at -3, task advantage share 5%; now >= sigma(-1.5) = 18%; the resumed lambda set to -1.5). ConsMimic v* and the v_task EMA reset at the resume (the goal reward's scale changed with the weights; lambda kept). (11-27) kin_p01L4hcm_left_g3 = kin_p01L4g5cm_left_g3 with the grip height fixed (user: \"pipette are all too high in the relative position compared to hand\"; at 2e8-7e8 the wrist sat 2-7 cm lower along the barrel than the 10 demos' hold, 11-14 cm below mirrored v15). Picked: (1) AMP also sees the pipette pose in the hand frame: tracker/left_data/amp_demo_left_restvw.npz (amp_demo_left.py --wrist), features + pip_x_w / pip_y_w / pip_z_w + pip_zax_x/y/z (position + long axis in the wrist frame; roll axis excluded), so the grip height must look like the demos up to 11.1 s; (2) goal in-hand position kernel sigma [10, 30, 100] mm (was [10, 30]: ~0 beyond 5 cm), so v15 pulls from far after 5 s. From scratch (new discriminator). ConsMimic: task_value \"goal\" (user picked: the constraint's task value = the goal reward only; in kin_p01L4g5cm the all-terms return stayed at 0.95 v* while the pipette fell to 50 deg, so lambda sat at -3). (11-26) kin_p01L4g5cm_left_g3 = kin_p01L4cm_left_g3 with the final-pose goal from 5.0 s instead of 11.1 s (user: \"start the final pose cost after 5 second\"; the AMP paper applies its task reward every step; the goal's upright / grip / wrist parts are gated by held + lifted >= 5 cm anyway, lift reaches ~150 mm by 5.2 s). pip_upright (vs the reference axis, 20-50 deg tilted in the hold) ends where the goal starts, so it is off (from 5.23 s). AMP still until 11.1 s: 5-11.1 s goal and style overlap. (11-26) kin_p01L4cm_left = kin_p01L4_left (same task, AMP, goal, from scratch) + ConsMimic (tracker/consmimic.py, arXiv 2507.09371; user: \"on another gpu, could you use Consmimic method to balance AMP and final goal as the two critics\"): style critic = AMP reward, task critic = every other term (goal, alive, contacts, penalties); A = sigma(lam) A~task + (1 - sigma(lam)) A~style, lam by dual descent on v_task >= alpha v*_task (alpha 0.9); 300-it task-only warm-up seeds v*, then v* = running max, reset at every VOC change. (11-26) kin_p01L4_left: user \"use g1k exact same strategy to train with the dataset pickup_1-10_pipette_pose_v7dp (pipette pose) and pickup_robot_trajectories_1-10_curl_1p3_thumb_1p5_data (hand finger joint pose) as the amp reference (10 episode in total) ... this dataset is using the left hand, so this time let's fix right hand and have all the reward related to right hand moved to left hand. Also the final pose for both hand and pipette should be mirrored to left hand version. Train from scratch.\"; then \"pick one of the hand trajectory in one of 10 round ... as the reference rather than task_p01_pickup_glove1_v15 ... you shouldn't need to add the regrasp to mirrored v15\" and \"keep mirrored v15 final as the goal but the reference only use demo's, the policy should learn the final v15 grasp from the reference by itself\"; take 4 chosen. TASK tasks/task_p01L4_left_take4 (tracker/build_left_demo_task.py, take 4 cut at 11.5 s before the first press + 2 s hold): the scene's LEFT/RIGHT labels are swapped (tracker/make_lr_template.py), so every \"right\" term below (rewards, contacts, AMP fingers, goal) acts on the PHYSICAL LEFT hand and active_sides [\"right\"] freezes the physical right arm. AMP: tracker/left_data/amp_demo_left_restv.npz (10 takes, 18981 transitions, fingers + velocities + pipette motion since rest) WITHOUT the pip_drx_* columns (the pipette roll about its axis is undetermined in most held frames of the bundle), until 11.1 s. GOAL: mirrored v15 (tracker/glove_final_target.py --mirror --upright: rel S rel S, same finger values, wrist at the reference end, pipette upright) from 11.1 s (take 10.0 s, the thumb starts onto the plunger). Windows moved to this reference's clock (touch 2.92, lift 3.38, 5 cm rise 4.43, hold 12.6, end 14.6). FROM SCRATCH: VOC 1 -> 0 over 2e8-5e8 (as g1h / g1i), 8e8 steps. Everything else = g1k (AMP w 30 logit, goal w 100 parts inhand 2, pip_upright 4, alive 30, term_fail 300, inhand_fine / axial / radial 0). (11-26) REFERENCE = V build (tasks/task_p01L4vt_left_take4: pipette kept near the recorded pose, --obj-sig-mm 3 --obj-sig-deg 5 --obj-pen-max-mm 15 --obj-w-pen 0.2; the default build slid it ~6 cm along its axis out of the curled fingers and ended 102 mm / 66 deg from the target, V ends 41 mm / 74 deg; fingers sit 9-14 mm inside the barrel = the bundle's curl x1.3 squeeze), thickened 0.5 mm / condim 4 like sdkt. Its end is ~23 deg tilted: pip_upright (vs the reference axis) only 5.23-11.1 s, the goal (upright target) after.",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4agMCEAd4c_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "teacher",
+   "left",
+   "amp_goal_only",
+   "interaction_mesh",
+   "contact_graph",
+   "finetune",
+   "std_cap",
+   "ejector",
+   "amp_finger_rel",
+   "dr",
+   "amp_no_wrist",
+   "touch",
+   "cut1074",
+   "touch8"
+  ]
+ },
+ "reward_print_every": 10,
+ "amp": {
+  "demo": "../left_data/amp_demo_left_restvw.npz",
+  "w": 30.0,
+  "lr": 0.0001,
+  "hidden": [
+   512,
+   256
+  ],
+  "gp": 20.0,
+  "logit_reg": 0.05,
+  "wd": 0.0001,
+  "updates": 2,
+  "batch": 4096,
+  "buffer": 524288,
+  "until_s": null,
+  "demo_noise": 0.1,
+  "reward": "logit",
+  "reward_max": 1.5,
+  "features": [
+   "r_thumb_cmc_flex",
+   "r_thumb_cmc_abd",
+   "r_thumb_mcp",
+   "r_thumb_ip",
+   "r_index_finger_mcp_flex",
+   "r_index_finger_mcp_abd",
+   "r_index_finger_pip",
+   "r_index_finger_dip",
+   "r_middle_finger_mcp_flex",
+   "r_middle_finger_mcp_abd",
+   "r_middle_finger_pip",
+   "r_middle_finger_dip",
+   "r_ring_finger_mcp_flex",
+   "r_ring_finger_mcp_abd",
+   "r_ring_finger_pip",
+   "r_ring_finger_dip",
+   "r_pinky_mcp_flex",
+   "r_pinky_mcp_abd",
+   "r_pinky_pip",
+   "r_pinky_dip",
+   "r_thumb_cmc_flex_vel",
+   "r_thumb_cmc_abd_vel",
+   "r_thumb_mcp_vel",
+   "r_thumb_ip_vel",
+   "r_index_finger_mcp_flex_vel",
+   "r_index_finger_mcp_abd_vel",
+   "r_index_finger_pip_vel",
+   "r_index_finger_dip_vel",
+   "r_middle_finger_mcp_flex_vel",
+   "r_middle_finger_mcp_abd_vel",
+   "r_middle_finger_pip_vel",
+   "r_middle_finger_dip_vel",
+   "r_ring_finger_mcp_flex_vel",
+   "r_ring_finger_mcp_abd_vel",
+   "r_ring_finger_pip_vel",
+   "r_ring_finger_dip_vel",
+   "r_pinky_mcp_flex_vel",
+   "r_pinky_mcp_abd_vel",
+   "r_pinky_pip_vel",
+   "r_pinky_dip_vel",
+   "pip_dx_h",
+   "pip_dy_h",
+   "pip_dz_h",
+   "pip_drz_x",
+   "pip_drz_y",
+   "pip_drz_z"
+  ],
+  "finger_rel": true
+ },
+ "max_action_std": 0.5
+}

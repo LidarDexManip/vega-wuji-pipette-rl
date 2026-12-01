@@ -58,6 +58,17 @@ def init(env, cfg):
     env.x_elbow = torch.as_tensor([m.body('L_arm_l4').id, m.body('R_arm_l4').id], device=dev); env.x_shoulder = torch.as_tensor([m.body('L_arm_l1').id, m.body('R_arm_l1').id], device=dev)
     env.x_q1 = None; env.x_q2 = None; env.x_q3 = None
     torque_init(env)
+    # (11-24, user: "no tracking on left hand any more, totally remove any reward/cost related to left hand, just keep it static since it's not
+    # used") extras.active_sides (default both): the inactive side's residual is 0 (side_freeze: it executes its reference command, static here),
+    # every reward / cost term below counts the active sides only, its termination checks are off (vega_res_env) and so is its tracking
+    sides_ = tuple(X.get('active_sides') or ('right', 'left')); assert set(sides_) <= {'right', 'left'} and sides_, sides_; env.x_sides = sides_
+    pre_ = tuple(p_ for s_ in sides_ for p_ in {'right': ('R_', 'r_'), 'left': ('L_', 'l_')}[s_])
+    on_ = [n.startswith(pre_) for n in acts]; env.x_act_on = torch.as_tensor([i for i, o in enumerate(on_) if o], device=dev).long()
+    env.x_act_off = torch.as_tensor([i for i, o in enumerate(on_) if not o], device=dev).long()
+    env.x_arm_on = torch.as_tensor([j for j, i in enumerate(arm) if on_[i]], device=dev).long()                       # positions in x_arm
+    env.x_fing_on = torch.as_tensor([j for j, i in enumerate(env.x_fing.tolist()) if on_[i]], device=dev).long()     # positions in x_fing
+    env.x_sd_on = [sd for sd, s_ in ((0, 'right'), (1, 'left')) if s_ in sides_]                                    # contact sides: 0 = right (pipette), 1 = left (tube)
+    env.x_elb_on = torch.as_tensor([j for j, s_ in enumerate(('left', 'right')) if s_ in sides_], device=dev).long()
     arm_lag_init(env); arm_comp_init(env); term_relax_init(env)   # (11-17) real arm response, its compensation in the reference command, regrasp-window termination
     # contacts (Jiming terms) and the free-finger mask from the physics-demo labels
     cp = env.task/'contact_ref.npz'; env.x_cref = None
@@ -113,7 +124,7 @@ def torque_rate_terms(env):
     X = env.xcfg; z = torch.zeros(env.num_envs, device=env.device)
     if getattr(env, 'x_trq', None) is None or env.x_tn == 0: return {'torque_rate_arm': z, 'torque_rate_finger': z}
     tq = env.x_tsum/env.x_tn; d = (tq-env.x_tprev)/(float(X['torque_rate_frac'])*env.x_tmax); cap = float(X['torque_rate_cap'])
-    out = {'torque_rate_arm': (d[:, env.x_arm]**2).mean(1).clamp(max=cap), 'torque_rate_finger': (d[:, env.x_fing]**2).mean(1).clamp(max=cap)}
+    out = {'torque_rate_arm': (d[:, env.x_arm][:, env.x_arm_on]**2).mean(1).clamp(max=cap), 'torque_rate_finger': (d[:, env.x_fing][:, env.x_fing_on]**2).mean(1).clamp(max=cap)}
     out = {n_: torch.where(env.x_tvalid, torch.nan_to_num(t, 0., 0., 0.), z) for n_, t in out.items()}
     env.x_tprev = tq; env.x_tsum = torch.zeros_like(env.x_tsum); env.x_tn = 0; env.x_tvalid = torch.ones_like(env.x_tvalid)
     return out
@@ -122,10 +133,10 @@ def torque_rate_terms(env):
 def action_rate_term(env, r):
     """action_rate: old form mean((r - r_prev)^2) in rad^2 when action_rate_norm is None (configs before 11-09: numerically ~1e-5, i.e. off);
     else mean(((r - r_prev) / (scale x action_rate_norm))^2) on the normalised actions, capped at action_rate_cap, 0 on the first step after a reset."""
-    an = env.xcfg.get('action_rate_norm')
-    if not an: return RW.action_rate(r, env.prev)
-    s = (env.scale*float(an)).clamp_min(1e-9)
-    v = RW.action_rate(r/s, env.prev/s)
+    an = env.xcfg.get('action_rate_norm'); ia_ = env.x_act_on; r, pv_ = r[:, ia_], env.prev[:, ia_]   # (11-24) active sides only
+    if not an: return RW.action_rate(r, pv_)
+    s = (env.scale[ia_]*float(an)).clamp_min(1e-9)
+    v = RW.action_rate(r/s, pv_/s)
     if env.xcfg.get('action_rate_cap'): v = v.clamp(max=float(env.xcfg['action_rate_cap']))   # rare jumps (raw max ~1200) would dominate the variance
     return torch.where(env.episode_length_buf <= 1, torch.zeros_like(v), v)
 
@@ -152,6 +163,17 @@ def reset(env, ids):
     if getattr(env, 'x_tvalid', None) is not None: env.x_tvalid[ids] = False   # (11-09) no previous torque right after a reset
     if getattr(env, 'x_kvalid', None) is not None:   # (11-08) no "previous step" right after a reset; stale margins cleared
         env.x_kvalid[ids] = False; env.x_kon[ids] = False; env.x_mdreq[ids] = 0; env.x_mdmean[ids] = 0
+
+
+def side_freeze(env, r):
+    """(11-24) extras.active_sides: the inactive side's residual actions are 0 (in place on r)."""
+    if len(getattr(env, 'x_act_off', ())): r[:, env.x_act_off] = 0.
+    return r
+
+
+def side_mean(env, L):
+    """mean over the active contact sides of a per-side list [right, left] of (N,) tensors."""
+    return sum(L[sd] for sd in env.x_sd_on)/len(env.x_sd_on)
 
 
 def arm_freeze(env, r):
@@ -299,8 +321,8 @@ def contact_temporal(env, cur, k=None):
         lost.append(RW.contact_lost(prev[:, m_], lo[:, m_]))
         drift.append(RW.contact_graph(pts[:, m_], on[:, m_], pprev[:, m_], prev[:, m_])[0])
         slip.append(RW.contact_slip(pts[:, m_], on[:, m_], pprev[:, m_], prev[:, m_]))
-    out = {'contact_keep': (lost[0]+lost[1])/2, 'contact_drift': ((drift[0]+drift[1])/2*1e3/X['drift_mm']).clamp(max=5.),
-           'contact_slip': ((slip[0]+slip[1])/2*1e3/X['slip_mm']).clamp(max=5.)}
+    out = {'contact_keep': side_mean(env, lost), 'contact_drift': (side_mean(env, drift)*1e3/X['drift_mm']).clamp(max=5.),
+           'contact_slip': (side_mean(env, slip)*1e3/X['slip_mm']).clamp(max=5.)}
     out = {n_: torch.where(valid, torch.nan_to_num(t, 0., 0., 0.), z) for n_, t in out.items()}
     env.x_kon, env.x_kpts, env.x_kvalid = on, pts, torch.ones_like(env.x_kvalid)
     return out
@@ -314,7 +336,7 @@ def margin_term(env, k, nrm, pos, cw, cside):
     X = env.xcfg; N = env.num_envs; dev = env.device
     if env.x_mstep % max(1, int(X['margin_every'])) == 0:
         wq = env.x_cref['u'][k]*env.x_cref['wn'][k][..., None]           # (N, 2, 6) required wrench [m (a - g); I alpha / L] of the reference
-        for sd in (0, 1):
+        for sd in env.x_sd_on:
             sel = cside == sd; ns = int(sel.sum())
             dr, dm = RW.wrench_margin(nrm[sel], pos[sel], env.x_xipos[:, env.x_objb[sd]], wq[:, sd], torch.full((ns,), float(X['margin_mu']), device=dev), cw[sel], N,
                                       X['torque_length'], float(X['margin_fmax']), float(X['margin_rho']), int(X['margin_iters']))
@@ -327,7 +349,7 @@ def margin_term(env, k, nrm, pos, cw, cside):
                                                     ref['gate_tube_held'] if 'gate_tube_held' in ref.files else np.ones(F)], 1).astype(np.float32), device=dev)
         gate = env.x_mgate[k]
     else: gate = torch.ones(N, 2, device=dev)
-    pen = (gate*torch.tanh(env.x_mdmean/float(X['margin_rho']))).sum(1)/2
+    pen = (gate*torch.tanh(env.x_mdmean/float(X['margin_rho'])))[:, env.x_sd_on].mean(1)
     return pen, {'_margin_req_pipette_N': env.x_mdreq[:, 0], '_margin_req_tube_N': env.x_mdreq[:, 1],
                  '_margin_mean_pipette_N': env.x_mdmean[:, 0], '_margin_mean_tube_N': env.x_mdmean[:, 1]}
 
@@ -345,27 +367,31 @@ def reward(env, r, k):
         for sd in (0, 1):
             msk = env.x_lside == sd; mi, un = RW.contact_set(cur[:, msk], ref[:, msk]); miss.append(mi); unint.append(un)
             e, _ = RW.contact_graph(pts[:, msk], cur[:, msk], pref[:, msk], ref[:, msk]); err.append(e)
-        pen['contact_set'] = (miss[0]+miss[1])/2+(unint[0]+unint[1]).clamp(max=6)/6
-        terms['contact_graph'] = torch.exp(-((err[0]+err[1])/2*1e3)/X['sigma_graph_mm'])
+        pen['contact_set'] = side_mean(env, miss)+sum(unint[sd] for sd in env.x_sd_on).clamp(max=6)/6
+        terms['contact_graph'] = torch.exp(-(side_mean(env, err)*1e3)/X['sigma_graph_mm'])
         u = env.x_cref['u'][k]; sup = []
         for sd in (0, 1):
             sel = cside == sd; com = env.x_xipos[:, env.x_objb[sd]]
             sup.append(RW.cone_support(nrm[sel], pos[sel], com, u[:, sd], torch.full((int(sel.sum()),), 1.5, device=dev), cw[sel], N, X['torque_length']))
-        terms['wrench_support'] = torch.tanh((sup[0]+sup[1])/2)
-        terms['_missed_contact'] = (miss[0]+miss[1])/2
-    qf = env.qpos[:, env.aq][:, env.x_cref['fing_acts']] if env.x_cref is not None else None
+        terms['wrench_support'] = torch.tanh(side_mean(env, sup))
+        terms['_missed_contact'] = side_mean(env, miss)
+    if env.x_cref is not None and 'fing_on' not in env.x_cref:   # (11-24) the active sides' finger actuators of the contact reference
+        fa0_ = env.x_cref['fing_acts']; ok_ = torch.isin(fa0_, env.x_act_on); env.x_cref['fing_on'] = ok_; env.x_cref['fing_acts_on'] = fa0_[ok_]
+    fa_ = env.x_cref['fing_acts_on'] if env.x_cref is not None else None
+    qf = env.qpos[:, env.aq][:, fa_] if env.x_cref is not None else None
     if qf is not None:
         if env.x_q1 is None: env.x_q1 = env.qpos[:, env.aq].clone(); env.x_q2 = env.x_q1.clone()
-        q1f, q2f = env.x_q1[:, env.x_cref['fing_acts']], env.x_q2[:, env.x_cref['fing_acts']]
-        pf = RW.free_finger_acc(qf, q1f, q2f, env.x_cref['free'][k], env.frame_step*.01)
+        q1f, q2f = env.x_q1[:, fa_], env.x_q2[:, fa_]; fr_ = env.x_cref['free'][k]
+        if fr_.shape[-1] == len(env.x_cref['fing_on']): fr_ = fr_[..., env.x_cref['fing_on']]
+        pf = RW.free_finger_acc(qf, q1f, q2f, fr_, env.frame_step*.01)
         pen['free_finger_acc'] = torch.where(env.episode_length_buf <= 2, torch.zeros_like(pf), pf)/1e4
         if getattr(env, 'x_q3', None) is None: env.x_q3 = env.x_q2.clone()
-        q3f = env.x_q3[:, env.x_cref['fing_acts']]; jk = ((qf-3*q1f+3*q2f-q3f)**2).mean(1)/1e-4   # third difference per control step, normalised: 1 = 0.01 rad (0.57 deg) jitter
+        q3f = env.x_q3[:, fa_]; jk = ((qf-3*q1f+3*q2f-q3f)**2).mean(1)/1e-4   # third difference per control step, normalised: 1 = 0.01 rad (0.57 deg) jitter
         pen['finger_jerk'] = torch.where(env.episode_length_buf <= 3, torch.zeros_like(jk), jk)
         if X['w'].get('finger_band', 0.) > 0:   # (11-06, round 2) causal ~3-10 Hz band (MA 2 steps - MA 8 steps at 50 Hz) of EVERY finger joint, latched ones included
             hb = getattr(env, 'x_fhist', None); qfb = qf
             if X.get('band_on_deviation'):   # (11-06 round 3) on q - q_ref: the plain-q band also charged the INTENDED motion (MA2 - MA8 ~ v x 0.06 s)
-                qfb = qf-env.qpos_ref[k][:, env.aq][:, env.x_cref['fing_acts']]
+                qfb = qf-env.qpos_ref[k][:, env.aq][:, fa_]
             if hb is None or hb.shape[1] != qfb.shape[0]: hb = env.x_fhist = qfb[None].repeat(8, 1, 1)
             hb = env.x_fhist = torch.cat([hb[1:], qfb[None]], 0); bp = hb[-2:].mean(0)-hb.mean(0)
             pen['finger_band'] = torch.where(env.episode_length_buf <= 8, torch.zeros(qf.shape[0], device=qf.device), (bp**2).mean(1)/1e-4)   # 1 = 0.01 rad (0.57 deg) band amplitude
@@ -379,11 +405,11 @@ def reward(env, r, k):
         if not hasattr(env, 'x_thumb_r'):
             env.x_thumb_r = torch.as_tensor([i for i, nm in enumerate(env.action_names) if nm.startswith('r_thumb')], device=dev)
         pen['thumb_prior'] = ((qa_all[:, env.x_thumb_r]-qr[:, env.x_thumb_r])**2).mean(1)
-        pen['posture'] = ((qa_all[:, env.x_arm]-qr[:, env.x_arm])**2).mean(1)
+        ia_ = env.x_arm[env.x_arm_on]; pen['posture'] = ((qa_all[:, ia_]-qr[:, ia_])**2).mean(1)
     if Wt.get('finger_still', 0.) > 0:   # (11-06 round 3, user: fingers must not move when nothing calls for it; all 40 finger joints, both hands)
         if not hasattr(env, 'x_fdof'):
-            mm = env.mjm; fa_ = [i for i in range(mm.nu) if mm.joint(int(mm.actuator_trnid[i, 0])).name.startswith(('l_', 'r_'))]
-            env.x_fdof = torch.as_tensor([int(mm.jnt_dofadr[mm.actuator_trnid[i, 0]]) for i in fa_], device=dev)
+            mm = env.mjm; on_ = set(env.x_act_on.tolist()); fd_ = [i for i in range(mm.nu) if mm.joint(int(mm.actuator_trnid[i, 0])).name.startswith(('l_', 'r_')) and i in on_]
+            env.x_fdof = torch.as_tensor([int(mm.jnt_dofadr[mm.actuator_trnid[i, 0]]) for i in fd_], device=dev)
         vr = env.qvel_ref[k][:, env.x_fdof]; v_ = env.qvel[:, env.x_fdof]; still = torch.exp(-(vr/.05)**2)   # 1 where the reference finger is still (|qdot_ref| << 0.05 rad/s)
         pen['finger_still'] = (still*(v_/.1)**2).sum(1)/still.sum(1).clamp_min(1.)                    # 1 = 0.1 rad/s (5.7 deg/s) RMS while the reference is still
     if Wt.get('pipette_seat', 0.) > 0:   # (11-06 round 3, teacher-only privileged) pipette pose vs its (holder-adjusted) reference from 1 s before it is back in the stand to 1.5 s after (finger opening)
@@ -396,11 +422,11 @@ def reward(env, r, k):
         pe_ = (Op_[:, :3, 3]-Opr_[:, :3, 3]).norm(dim=-1); te_ = torch.arccos((Op_[:, :3, 2]*Opr_[:, :3, 2]).sum(-1).clamp(-1, 1))
         pen['pipette_seat'] = torch.where(env.x_pseat[k], ((pe_/.005)**2+(te_/.05)**2).clamp(max=50.), torch.zeros_like(pe_))   # 1 = 5 mm or 2.9 deg
     if Wt.get('arm_band', 0.) > 0:   # (11-06 round 3) causal ~3-10 Hz band (MA 2 - MA 8 control steps) of the 14 arm joints: damps DR-gain ringing (zeta down to 0.37 drawn)
-        qa_b = env.qpos[:, env.aq][:, env.x_arm]-env.qpos_ref[k][:, env.aq][:, env.x_arm]; hb = getattr(env, 'x_ahist', None)   # deviation from the reference (smoke 11-06: on q it was ~53 from the intended arm speed alone)
+        ia_ = env.x_arm[env.x_arm_on]; qa_b = env.qpos[:, env.aq][:, ia_]-env.qpos_ref[k][:, env.aq][:, ia_]; hb = getattr(env, 'x_ahist', None)   # deviation from the reference (smoke 11-06: on q it was ~53 from the intended arm speed alone)
         if hb is None or hb.shape[1] != qa_b.shape[0]: hb = qa_b[None].repeat(8, 1, 1)
         hb = env.x_ahist = torch.cat([hb[1:], qa_b[None]], 0); bpa = hb[-2:].mean(0)-hb.mean(0)
         pen['arm_band'] = torch.where(env.episode_length_buf <= 8, torch.zeros(qa_b.shape[0], device=dev), (bpa**2).mean(1)/4e-6)   # 1 = 0.002 rad (~1 mm at the wrist)
-    if Wt.get('tube_tilt', 0.) > 0:   # (11-06 round 3) tube axis tilt in the LEFT hand vs the reference in-hand pose, while the reference holds it
+    if Wt.get('tube_tilt', 0.) > 0 and 'left' in env.x_sides:   # (11-06 round 3) tube axis tilt in the LEFT hand vs the reference in-hand pose, while the reference holds it
         if not hasattr(env, 'x_tube_held'): env.x_tube_held = torch.as_tensor(np.load(env.task/'reference.npz')['gate_tube_held'].astype(bool), device=dev)
         Wl, Ol = env._poses('left'); loc = torch.linalg.inv(Wl)@Ol; rz = env.rel_ref['left'][k][:, :3, 2]
         tilt = torch.arccos((loc[:, :3, 2]*rz).sum(-1).clamp(-1, 1))   # rad; seat misses were ~8 deg in hand -> jam ~5 mm high
@@ -443,7 +469,8 @@ def reward(env, r, k):
             terms['_inhand_radial_mm'] = torch.where(g2_, er_*1e3, torch.zeros_like(er_)); terms['_inhand_spin_deg'] = torch.where(g2_, torch.rad2deg(es_), torch.zeros_like(es_))
     upc = X.get('pip_upright')
     if upc and Wt.get('pip_upright', 0.) > 0:   # (11-15, pickup) pipette axis vs its reference axis in the world (the tilt failures), from from_s on
-        if not hasattr(env, 'x_upg'): env.x_upg = torch.as_tensor(np.asarray(env.times) >= float(upc.get('from_s', 0.)), device=dev)
+        if not hasattr(env, 'x_upg'):   # (11-26) optional to_s: the left take-4 reference ends ~23 deg tilted while the goal wants it upright
+            tt_ = np.asarray(env.times); env.x_upg = torch.as_tensor((tt_ >= float(upc.get('from_s', 0.))) & (tt_ < float(upc.get('to_s') or np.inf)), device=dev)
         _, Ou_ = env._poses('right'); Our_ = ref_o(env, 'right', k); au_ = torch.arccos((Ou_[:, :3, 2]*Our_[:, :3, 2]).sum(-1).clamp(-1, 1))
         terms['pip_upright'] = torch.where(env.x_upg[k], mix_kern(env, au_, upc.get('sigma_deg', 5.), math.pi/180.), torch.zeros_like(au_))
         terms['_pip_axis_err_deg'] = torch.where(env.x_upg[k], torch.rad2deg(au_), torch.zeros_like(au_))
@@ -478,11 +505,122 @@ def reward(env, r, k):
                         'w': ((t_-float(fpc['from_s']))/max(float(fpc.get('ramp_s', .5)), 1e-6)).clamp(0, 1)}
         e_ = (env.qpos[:, env.aq][:, env.x_fp['ai']]-env.x_fp['q']).abs().mean(1)
         Wf_, Of_ = env._poses('right'); held_ = ((Of_[:, :3, 3]-Wf_[:, :3, 3]).norm(dim=-1) < float(fpc.get('held_dist_m', .16))).float()
+        if fpc.get('lift_min_m') is not None:   # (11-24) held also means lifted: origin >= its rest height + lift_min_m (a pipette dropped on the
+            held_ = held_*(Of_[:, 2, 3] >= float(env.O_ref['right'][0][2, 3])+float(fpc['lift_min_m'])).float()   # table next to the hand earned the grip reward)
         sg_ = fpc.get('sigma_rad', .15); sg_ = sg_ if isinstance(sg_, (list, tuple)) else [sg_]   # a list = equal mixture (wide: gradient from far, narrow: precision)
         kern_ = sum(torch.exp(-(e_/float(x_))**2) for x_ in sg_)/len(sg_)*held_; wfp_ = env.x_fp['w'][k]
+        if fpc.get('upright_sigma_deg') is not None:   # (11-24) the grip counts only with the pipette upright: x kernel of its tilt from vertical
+            terms['_final_pose_tilt_deg'] = torch.rad2deg(torch.arccos(Of_[:, 2, 2].clamp(-1, 1)))
+            kern_ = kern_*mix_kern(env, torch.arccos(Of_[:, 2, 2].clamp(-1, 1)), fpc['upright_sigma_deg'], math.pi/180.)
         terms['final_pose'] = wfp_*kern_
         terms['final_pose_end'] = torch.where(env.frame >= env.nframes-1, kern_, torch.zeros_like(kern_))
         terms['_final_pose_err_deg'] = torch.where(wfp_ > 0, torch.rad2deg(e_), torch.zeros_like(e_))
+    gc_ = X.get('goal')
+    if gc_ and float(Wt.get('goal', 0.)) > 0:
+        # (11-25, user: "for AMP, make the goal reward w^G the final optimal holding position of hand and pipette"; picked: in-hand pose + upright,
+        # every step with gates, replacing final_pose / final_pose_end / pip_upright) r^G in [0, 1] every step = weighted mean (goal.parts) of
+        #   inhand   pipette pose in the right-wrist frame vs the reference's LAST frame: 0.5 position kernel + 0.5 rotation (geodesic) kernel;
+        #            ungated (the reach / grasp guide: ~0 while the pipette is on the table away from the hand)
+        #   upright  pipette tilt from vertical (world), only while held + lifted
+        #   grip     the 20 right finger joints vs the grip csv (as final_pose), mean |dq|, only while held + lifted
+        # held = pipette origin within held_dist_m of the wrist; lifted = >= lift_min_m above its rest height. Kernels: mix_kern mixtures (wide sigma =
+        # gradient from far, e.g. at the 45 deg tilt where g1e settled; narrow = precision).
+        if getattr(env, 'x_goal', None) is None:
+            tp_ = gc_.get('target')
+            if tp_:   # (11-26, user: "put the final pose as v15, and final pose target in AMP to be both hand pose and pipette relative position to
+                #  the hand") a final holding pose from tracker/glove_final_target.py: rel (pipette in the right-wrist frame), q (+ names, right
+                #  fingers), W (right-wrist pose in the world). Replaces the reference-last-frame in-hand target and the csv fingers, adds 'wrist'.
+                p_ = Path(tp_); p_ = p_ if p_.is_absolute() else Path(__file__).resolve().parents[1]/p_; z_ = np.load(p_)
+                qn_ = {str(n_): float(v_) for n_, v_ in zip(z_['names'], z_['q'])}
+                ai_ = [i for i, n_ in enumerate(env.action_names) if n_ in qn_]; assert len(ai_) == len(qn_), f'goal target joints not all actuated: {set(qn_)-set(env.action_names)}'
+                env.x_goal = {'ai': torch.as_tensor(ai_, device=dev), 'q': torch.as_tensor([qn_[env.action_names[i]] for i in ai_], dtype=torch.float32, device=dev),
+                              'T': torch.as_tensor(z_['rel'], dtype=torch.float32, device=dev), 'W': torch.as_tensor(z_['W'], dtype=torch.float32, device=dev),
+                              'z0': float(env.O_ref['right'][0][2, 3])}
+                if any(float((gc_.get('parts') or {}).get(n_, 0.)) > 0 for n_ in ('tips', 'cgraph', 'touch')):
+                    assert 'qpos' in z_.files, 'goal parts tips / cgraph / touch need the target qpos'; goal_graph_init(env, np.asarray(z_['qpos'], dtype=np.float64))
+                if float((gc_.get('parts') or {}).get('touch', 0.)) > 0:   # (12-01) the target's contact links as indices of the per-link contact mask (contacts(env))
+                    assert getattr(env, 'x_link_names', None) is not None, 'goal part touch needs the contact links (task contact_ref)'
+                    miss_ = [n_ for n_ in env.x_goal['cg_names'] if n_ not in env.x_link_names]; assert not miss_, f'touch: target links without a contact slot {miss_}'
+                    env.x_goal['touch_ids'] = torch.as_tensor([env.x_link_names.index(n_) for n_ in env.x_goal['cg_names']], device=dev)
+                    print('goal touch:', len(env.x_goal['cg_names']), 'target links must press on the pipette (normal force > force_alpha x its weight)', flush=True)
+                if float((gc_.get('parts') or {}).get('imesh', 0.)) > 0:
+                    assert 'qpos' in z_.files, 'goal part imesh needs the target qpos'; imesh_init(env, np.asarray(z_['qpos'], dtype=np.float64), gc_)
+            else:
+                import csv as _csv
+                p_ = Path(gc_['csv']); p_ = p_ if p_.is_absolute() else Path(__file__).resolve().parents[1]/p_
+                rows_ = {r_['joint']: float(r_[gc_.get('column', 'real_reached_rad')]) for r_ in _csv.DictReader(open(p_))}
+                ai_ = [i for i, n_ in enumerate(env.action_names) if n_ in rows_]; assert len(ai_) == len(rows_), f'grip csv joints not all actuated: {set(rows_)-set(env.action_names)}'
+                env.x_goal = {'ai': torch.as_tensor(ai_, device=dev), 'q': torch.as_tensor([rows_[env.action_names[i]] for i in ai_], dtype=torch.float32, device=dev),
+                              'T': (torch.linalg.inv(env.W_ref['right'][-1])@env.O_ref['right'][-1]).float(), 'z0': float(env.O_ref['right'][0][2, 3])}
+        Wg_, Og_ = env._poses('right'); Lg_ = torch.linalg.inv(Wg_)@Og_; G_ = env.x_goal['T']
+        ep_ = (Lg_[:, :3, 3]-G_[:3, 3]).norm(dim=-1)
+        er_ = torch.arccos(((torch.einsum('nij,ij->n', Lg_[:, :3, :3], G_[:3, :3])-1.)/2.).clamp(-1, 1))   # trace(G^T L)
+        tl_ = torch.arccos(Og_[:, 2, 2].clamp(-1, 1)); eq_ = (env.qpos[:, env.aq][:, env.x_goal['ai']]-env.x_goal['q']).abs().mean(1)
+        gt_ = (((Og_[:, :3, 3]-Wg_[:, :3, 3]).norm(dim=-1) < float(gc_.get('held_dist_m', .1))) & (Og_[:, 2, 3] >= env.x_goal['z0']+float(gc_.get('lift_min_m', .05)))).float()
+        k_in = .5*(mix_kern(env, ep_, gc_.get('inhand_pos_sigma_mm', [10., 30.]), 1e-3)+mix_kern(env, er_, gc_.get('inhand_rot_sigma_deg', [15., 45.]), math.pi/180.))
+        ung_ = set(gc_.get('ungated') or ())   # (11-28, user picked for the time-free run, stuck lifted 6 cm and horizontal: the wrist-pose and upright
+        # parts every step, ungated, with wide kernels, so turning the hand / tilting the pipette up pays from the start)
+        assert ung_ <= {'upright', 'wrist', 'grip', 'tips', 'cgraph', 'imesh', 'touch'}, ung_
+        k_up = (1. if 'upright' in ung_ else gt_)*mix_kern(env, tl_, gc_.get('upright_sigma_deg', [10., 45.]), math.pi/180.)
+        k_gr = (1. if 'grip' in ung_ else gt_)*mix_kern(env, eq_, gc_.get('grip_sigma_rad', [.12, .4]), 1.)
+        pw_ = gc_.get('parts', {}) or {}; a_, b_, c_ = (float(pw_.get(n_, 1.)) for n_ in ('inhand', 'upright', 'grip'))
+        k_wr = torch.zeros_like(k_gr); d_ = 0.
+        if 'W' in env.x_goal:   # (11-26) hand pose = wrist pose in the world vs the target's W (+ the fingers = 'grip'), only while held + lifted
+            Wt_ = env.x_goal['W']; ew_ = (Wg_[:, :3, 3]-Wt_[:3, 3]).norm(dim=-1)
+            erw_ = torch.arccos(((torch.einsum('nij,ij->n', Wg_[:, :3, :3], Wt_[:3, :3])-1.)/2.).clamp(-1, 1))
+            k_wr = (1. if 'wrist' in ung_ else gt_)*.5*(mix_kern(env, ew_, gc_.get('wrist_pos_sigma_mm', [20., 60.]), 1e-3)+mix_kern(env, erw_, gc_.get('wrist_rot_sigma_deg', [15., 45.]), math.pi/180.))
+            d_ = float(pw_.get('wrist', 1.))
+            terms['_goal_wrist'] = k_wr; terms['_goal_wrist_mm_gated'] = gt_*ew_*1e3; terms['_goal_wrist_deg_gated'] = gt_*torch.rad2deg(erw_)
+        k_pl = torch.zeros_like(k_gr); e_ = float(pw_.get('place', 0.))
+        if e_ > 0:   # (11-27, user picked for the time-free run, which never lifted: "an every-step, ungated reward on the pipette's world position vs where
+            # mirrored v15 holds it (wrist target x in-hand target), with wide kernels 30 / 100 / 300 mm" -- the AMP paper's target-location kind of task reward)
+            assert 'W' in env.x_goal, 'goal.parts.place needs goal.target (W)'
+            if 'Opos' not in env.x_goal: env.x_goal['Opos'] = (env.x_goal['W']@env.x_goal['T'])[:3, 3]
+            el_ = (Og_[:, :3, 3]-env.x_goal['Opos']).norm(dim=-1); k_pl = mix_kern(env, el_, gc_.get('place_pos_sigma_mm', [30., 100., 300.]), 1e-3)
+            terms['_goal_place'] = k_pl; terms['_goal_place_mm'] = el_*1e3
+        f_, g_ = float(pw_.get('tips', 0.)), float(pw_.get('cgraph', 0.)); k_tp = torch.zeros_like(k_gr); k_cg = torch.zeros_like(k_gr)
+        if f_ > 0 or g_ > 0:   # (11-30, user: "replace the final goal term [finger joint pose] with the final pose graph of fingertips to the wrist in 6d
+            # and contact points pose graph as well, this should apply all the time like the finger pose do"): see goal_graph_init. Gated as 'grip'.
+            G2_ = env.x_goal
+            if f_ > 0:   # tips: each fingertip body's 6D pose in the right-wrist frame vs the target's; per tip 0.5 pos + 0.5 rot kernel, mean over tips
+                Rw_ = Wg_[:, None, :3, :3]; bp_ = env.xpos[:, G2_['tip_ids']]; bR_ = env.xmat[:, G2_['tip_ids']]
+                pr_ = (Rw_.transpose(-1, -2)@(bp_-Wg_[:, None, :3, 3])[..., None])[..., 0]; Rr_ = Rw_.transpose(-1, -2)@bR_
+                etp_ = (pr_-G2_['tip_p']).norm(dim=-1); etr_ = rot_angle_nd(Rr_, G2_['tip_R'])
+                k_tp = (1. if 'tips' in ung_ else gt_)*(.5*(mix_kern(env, etp_, gc_.get('tips_pos_sigma_mm', [10., 30., 100.]), 1e-3)
+                                                          +mix_kern(env, etr_, gc_.get('tips_rot_sigma_deg', [15., 45.]), math.pi/180.))).mean(1)
+                terms['_goal_tips'] = k_tp; terms['_goal_tips_mm_gated'] = gt_*etp_.mean(1)*1e3; terms['_goal_tips_deg_gated'] = gt_*torch.rad2deg(etr_.mean(1))
+            if g_ > 0:   # cgraph: each target contact point (fixed on its hand link) as a 6D frame (point + link orientation) in the PIPETTE frame vs the target's
+                Ro_ = Og_[:, None, :3, :3]; lp_ = env.xpos[:, G2_['cg_ids']]; lR_ = env.xmat[:, G2_['cg_ids']]
+                aw_ = lp_+(lR_@G2_['cg_a'][None, :, :, None])[..., 0]
+                pa_ = (Ro_.transpose(-1, -2)@(aw_-Og_[:, None, :3, 3])[..., None])[..., 0]; Ra_ = Ro_.transpose(-1, -2)@lR_
+                ecp_ = (pa_-G2_['cg_p']).norm(dim=-1); ecr_ = rot_angle_nd(Ra_, G2_['cg_R'])
+                k_cg = (1. if 'cgraph' in ung_ else gt_)*(.5*(mix_kern(env, ecp_, gc_.get('cgraph_pos_sigma_mm', [10., 30., 100.]), 1e-3)
+                                                            +mix_kern(env, ecr_, gc_.get('cgraph_rot_sigma_deg', [15., 45.]), math.pi/180.))).mean(1)
+                terms['_goal_cgraph'] = k_cg; terms['_goal_cgraph_mm_gated'] = gt_*ecp_.mean(1)*1e3; terms['_goal_cgraph_deg_gated'] = gt_*torch.rad2deg(ecr_.mean(1))
+        h_ = float(pw_.get('imesh', 0.)); k_im = torch.zeros_like(k_gr)
+        if h_ > 0:   # (11-30, user: "use the method proposed in this paper to do pose graph", arXiv 2606.16272 TopoRetarget): interaction-mesh Laplacian
+            # error vs the target (imesh_init), in the PIPETTE frame; reward = kernel of its RMS over the vertices; gated as grip
+            M_ = env.x_goal['im']; kw_ = env.xpos[:, M_['kb']]+(env.xmat[:, M_['kb']]@M_['koff'][None, :, :, None])[..., 0]
+            ko_ = (Og_[:, None, :3, :3].transpose(-1, -2)@(kw_-Og_[:, None, :3, 3])[..., None])[..., 0]
+            V_ = torch.cat([ko_, M_['obj'][None].expand(ko_.shape[0], -1, -1)], 1)
+            D_ = torch.zeros_like(V_).index_add_(1, M_['src'], M_['w'][None, :, None]*(V_[:, M_['src']]-V_[:, M_['dst']]))
+            eim_ = ((D_-M_['D0'][None])**2).sum(-1).mean(1).sqrt()
+            k_im = (1. if 'imesh' in ung_ else gt_)*mix_kern(env, eim_, gc_.get('imesh_sigma_mm', [2., 6., 20.]), 1e-3)
+            terms['_goal_imesh'] = k_im; terms['_goal_imesh_mm_gated'] = gt_*eim_*1e3
+        u_ = float(pw_.get('touch', 0.)); k_to = torch.zeros_like(k_gr)
+        if u_ > 0:   # (12-01, user: "add touch term"; at L4agMCEAd2 4e8 middle_middle / ring_proximal_abd sat 6 mm off the barrel, where the cgraph kernel
+            # (finest 10 mm) barely changes): fraction of the target's contact links (cg_names, incl. the palm on the ejector) actually PRESSING on the
+            # pipette, i.e. normal force > force_alpha x its weight (contacts(env), the per-link mask of min_contacts / finger_contacts); 0 / 1 per link,
+            # mean over the links, gated as grip. cgraph shapes where each link sits; touch pays for closing the last millimetres. Extra contacts are free.
+            on_ = contacts(env)[0][:, env.x_goal['touch_ids']].float()
+            k_to = (1. if 'touch' in ung_ else gt_)*on_.mean(1)
+            terms['_goal_touch'] = k_to; terms['_goal_touch_links_gated'] = gt_*on_.sum(1)
+        terms['goal'] = (a_*k_in+b_*k_up+c_*k_gr+d_*k_wr+e_*k_pl+f_*k_tp+g_*k_cg+h_*k_im+u_*k_to)/max(a_+b_+c_+d_+e_+f_+g_+h_+u_, 1e-6)
+        if gc_.get('from_s') is not None:   # (11-26) goal only from from_s on (a reference whose own regrasp reaches the target later: before it the target fights the reference)
+            terms['goal'] = terms['goal']*(env.frame.float()*.01 >= float(gc_['from_s'])).float()
+        terms['_goal_inhand'] = k_in; terms['_goal_upright'] = k_up; terms['_goal_grip'] = k_gr; terms['_goal_gate'] = gt_
+        terms['_goal_inhand_mm'] = ep_*1e3; terms['_goal_inhand_deg'] = torch.rad2deg(er_)
+        terms['_goal_tilt_deg_gated'] = gt_*torch.rad2deg(tl_); terms['_goal_grip_deg_gated'] = gt_*torch.rad2deg(eq_)
     cs_ = getattr(env, 'x_cscale', None)   # (11-23) tracker_env penetration curriculum: contacts engage only past the allowance, so the contact-count /
     if cs_ is not None and cs_ < 1.:      # force terms are scaled by (1 - allowance fraction): off while contacts are virtual, full once they are real
         for n_ in ('min_contacts', 'wrench_margin'):
@@ -490,8 +628,9 @@ def reward(env, r, k):
         if 'finger_contacts' in terms: terms['finger_contacts'] = terms['finger_contacts']*cs_
     pen['action_rate'] = action_rate_term(env, r)
     pen.update(torque_rate_terms(env))                                                       # (11-09)
-    pen['elbow_height'] = RW.elbow_above_shoulder(env.xpos[:, env.x_elbow, 2], env.xpos[:, env.x_shoulder, 2], 0.)
-    qa = env.qpos[:, env.aq][:, env.x_arm]; pen['joint_margin'] = RW.joint_margin(qa, env.x_alo-X['margin_rad'], env.x_ahi+X['margin_rad'], X['margin_rad'])
+    eo_ = env.x_elb_on; pen['elbow_height'] = RW.elbow_above_shoulder(env.xpos[:, env.x_elbow[eo_], 2], env.xpos[:, env.x_shoulder[eo_], 2], 0.)
+    ao_ = env.x_arm_on; qa = env.qpos[:, env.aq][:, env.x_arm[ao_]]
+    pen['joint_margin'] = RW.joint_margin(qa, env.x_alo[ao_]-X['margin_rad'], env.x_ahi[ao_]+X['margin_rad'], X['margin_rad'])
     extra = sum(float(Wt[n])*t for n, t in terms.items() if n in Wt)-sum(float(Wt[n])*t for n, t in pen.items() if n in Wt)
     info = {**{f't_{n}': t.detach() for n, t in terms.items()}, **{f'p_{n}': t.detach() for n, t in pen.items()}}
     return torch.nan_to_num(extra, 0., 0., 0.), info
@@ -699,6 +838,21 @@ def holder_init(env):
                    'm_z': float(hc.get('table_meas_mm', 0.) or 0.)*1e-3, 'dzm': torch.zeros(env.num_envs, device=dev) if (name == 'stand' and hc.get('table_meas_mm') is not None) else None,
                    'tilt': torch.zeros(env.num_envs, 2, device=dev) if (name == 'stand' and hc.get('table_tilt_deg')) else None,
                    'tilt_r': np.radians(np.asarray(hc.get('table_tilt_deg') or [0., 0.], float)), 'ztab': float(m.geom_pos[m.geom('furn_table_0').id, 2]+m.geom_size[m.geom('furn_table_0').id, 2])}
+    gc = hc.get('grip')   # (12-02) per-episode hand grip location on the pipette, see _grip_T
+    if gc and 'stand' in H:
+        h_ = H['stand']; O0 = torch.as_tensor(np.asarray(env.O_ref['right'][0].cpu() if torch.is_tensor(env.O_ref['right']) else env.O_ref['right'][0]), dtype=torch.float32, device=dev)
+        rs_ = gc.get('ramp_s', [1., 2.]); tt_ = torch.arange(env.nframes, device=dev, dtype=torch.float32)*.01   # 0 at the start pose (hand far away), full from ramp_s[1]
+        h_['grip'] = {'ax_r': float(gc.get('axis_mm', 0.))*1e-3, 'roll_r': np.radians(float(gc.get('roll_deg', 0.))), 'p0': O0[:3, 3].clone(), 'a': O0[:3, 2].clone(),
+                      'ax': torch.zeros(env.num_envs, device=dev), 'roll': torch.zeros(env.num_envs, device=dev),
+                      'ramp': ((tt_-float(rs_[0]))/max(1e-6, float(rs_[1])-float(rs_[0]))).clamp(0, 1)}
+        print('holder: grip location random, +-%.0f mm along the pipette axis, +-%.0f deg roll about it (axis %s)' % (h_['grip']['ax_r']*1e3, np.degrees(h_['grip']['roll_r']), np.round(O0[:3, 2].cpu().numpy(), 2).tolist()), flush=True)
+    mr = hc.get('meas_refine')   # (12-02) wrist-camera refinement of the pipette (stand) estimate, see _meas_blend
+    if mr and 'stand' in H:
+        h_ = H['stand']; N_ = env.num_envs
+        h_['ref'] = {'k0': float(mr['at_s'])/.01, 'nb': max(1., float(mr.get('blend_s', .3))/.01), 'xy': float(mr.get('xy_mm', 3.))*1e-3, 'yaw': np.radians(float(mr.get('yaw_deg', 1.)))}
+        for kk in ('dm0', 'dmr'): h_[kk] = torch.zeros(N_, 2, device=dev)
+        for kk in ('thm0', 'thmr'): h_[kk] = torch.zeros(N_, device=dev)
+        print('holder: meas_refine from %.2f s over %.2f s to %.1f mm / %.1f deg' % (float(mr['at_s']), float(mr.get('blend_s', .3)), h_['ref']['xy']*1e3, np.degrees(h_['ref']['yaw'])), flush=True)
     # (11-06) hole pairs: per episode the tube is picked from / placed into another rack hole (holes_lib PAIRS); the rack-tied reference
     # (objects, left wrist) is translated by the hole offset (pick offset before the out-of-rack gap's midpoint, place offset after),
     # composed BEFORE the rack placement transform (offsets are in the rack's own, unrotated frame); the rack geometry does not move for it
@@ -759,6 +913,7 @@ def holder_init(env):
     env.x_carrier_q = torch.as_tensor([int(m.jnt_qposadr[m.joint(j).id]) for j in ('pc_x', 'pc_y', 'pc_z', 'pc_rx', 'pc_ry', 'pc_rz')], device=dev)
     env.x_carrier_b = m.body('plunger_carrier').id
     env.x_hdelta = torch.zeros(env.num_envs, env.nu, device=dev)
+    planner_init(env)
     env.g0 = {k: env.mf[k][0].clone() for k in ('geom_pos', 'geom_quat')}
     env.x_wg = torch.as_tensor([i for i in range(m.ngeom) if m.geom_bodyid[i] == 0], dtype=torch.long, device=dev)   # (11-17 b) the static table + furniture
 
@@ -787,6 +942,8 @@ def holder_T(env, name, k, ids=None, meas=False):
         T = _tilt_T(h['w'][k]*torch.ones(T.shape[0], device=T.device), hs_['tilt'][sl], piv)@T
     if meas and h.get('dzm') is not None:   # (11-17) measured table height vs the robot (holder.table_meas_mm): the command re-anchored vertically too
         T = T.clone(); T[:, 2, 3] = T[:, 2, 3]+h['w'][k]*h['dzm'][sl]*env._bz_weight()[sl]
+    if meas and h.get('grip') is not None:   # (12-02) the command keeps the randomized grip location while the pipette is engaged with its place
+        T = T@_grip_T(h, h['w'][k]*h['grip']['ramp'][k], ids)
     X = getattr(env, 'x_holes', None)
     if name == 'rack' and X is not None:
         kk = k if torch.is_tensor(k) else torch.as_tensor(k, device=T.device)
@@ -800,6 +957,81 @@ def ref_w(env, s, k):
     T = env.W_ref[s][k]
     if not getattr(env, 'x_hold', None): return T
     return holder_T(env, 'stand' if s == 'right' else 'rack', k)@T
+
+
+def rot_angle_nd(A, B):
+    """(11-30) geodesic angle between rotation matrices with any leading dims (B broadcast)"""
+    c = ((A.transpose(-1, -2)@B).diagonal(dim1=-2, dim2=-1).sum(-1)-1)/2; return torch.arccos(c.clamp(-1, 1))
+
+
+def goal_graph_init(env, qpos_t):
+    """(11-30) goal parts 'tips' / 'cgraph' from the goal target's full qpos (CPU forward on env.mjm):
+      tips    the 5 right fingertip bodies' poses in the right-wrist frame (tip_p (5, 3), tip_R (5, 3, 3))
+      cgraph  every right-hand link touching the pipette at the target: the mean contact point fixed in that link (cg_a, link frame) and, in the
+              pipette frame, that point and the link orientation (cg_p (L, 3), cg_R (L, 3, 3)); the target's contacts only (the thumb is free in v15)"""
+    import mujoco
+    m = env.mjm; d = mujoco.MjData(m); d.qpos[:] = qpos_t; mujoco.mj_forward(m, d); dev = env.device; G = env.x_goal
+    wr, ob = m.body('right_wrist').id, m.body('right_object').id
+    tips = [m.body(f'right_{n}_tip').id for n in ('thumb', 'index_finger', 'middle_finger', 'ring_finger', 'pinky')]
+    Rw, pw = d.xmat[wr].reshape(3, 3), d.xpos[wr]; Ro, po = d.xmat[ob].reshape(3, 3), d.xpos[ob]
+    G['tip_ids'] = torch.as_tensor(tips, device=dev)
+    G['tip_p'] = torch.as_tensor(np.stack([Rw.T@(d.xpos[b]-pw) for b in tips]), dtype=torch.float32, device=dev)
+    G['tip_R'] = torch.as_tensor(np.stack([Rw.T@d.xmat[b].reshape(3, 3) for b in tips]), dtype=torch.float32, device=dev)
+    pts = {}
+    for i in range(d.ncon):
+        c = d.contact[i]; b1, b2 = int(m.geom_bodyid[c.geom1]), int(m.geom_bodyid[c.geom2])
+        o1, o2 = m.body_rootid[b1] == m.body_rootid[ob], m.body_rootid[b2] == m.body_rootid[ob]
+        if o1 == o2: continue
+        h = b2 if o1 else b1
+        if m.body(h).name.startswith('right_') and m.body(h).name != 'right_object': pts.setdefault(h, []).append(np.array(c.pos))
+    assert pts, 'goal target: no hand-pipette contacts'
+    L = sorted(pts); a, p_, R_ = [], [], []
+    for h in L:
+        Rh, ph = d.xmat[h].reshape(3, 3), d.xpos[h]; c_ = np.mean(pts[h], 0)
+        a.append(Rh.T@(c_-ph)); p_.append(Ro.T@(c_-po)); R_.append(Ro.T@Rh)
+    G['cg_ids'] = torch.as_tensor(L, device=dev); G['cg_names'] = [m.body(h).name for h in L]
+    G['cg_a'] = torch.as_tensor(np.stack(a), dtype=torch.float32, device=dev)
+    G['cg_p'] = torch.as_tensor(np.stack(p_), dtype=torch.float32, device=dev); G['cg_R'] = torch.as_tensor(np.stack(R_), dtype=torch.float32, device=dev)
+    print('goal graph: tips', [m.body(b).name for b in tips], '| contact links', G['cg_names'], flush=True)
+
+
+def imesh_init(env, qpos_t, gc):
+    """(11-30) goal part 'imesh': the interaction mesh of TopoRetarget (arXiv 2606.16272, Sec. 3.3, Eqs. 5-7) at the goal target, used as a reward
+    target instead of a retargeting energy. Vertices: the 21 hand keypoints (sites right_baseline_kp_0..20, MediaPipe layout) + imesh_n_obj (50)
+    pipette surface points (farthest-point sample of its collision-mesh vertices), all in the PIPETTE frame (the paper: robot base frame, per frame
+    of a trajectory; here one target grasp, so the hand-pipette relation only; world placement is the wrist / upright parts' job). Edges: Delaunay
+    tetrahedralization of the target vertices (fixed, as the target is). Weights (Eq. 5): w~_ij = exp(-kappa |v_i - v_j|) on the target, normalised
+    over i's neighbours, kappa imesh_kappa (30 / m). Laplacian (Eq. 6): D_i = sum_j w_ij (v_i - v_j); error (Eq. 7) E = mean_i |D_i(V) - D_i(V*)|^2,
+    the reward kernel acts on sqrt(E). The object points are rigid in the pipette frame, so only the hand keypoints move."""
+    import mujoco
+    from scipy.spatial import Delaunay
+    m = env.mjm; d = mujoco.MjData(m); d.qpos[:] = qpos_t; mujoco.mj_forward(m, d); dev = env.device
+    ob = m.body('right_object').id; Ro, po = d.xmat[ob].reshape(3, 3), d.xpos[ob]
+    ks = [m.site(f'right_baseline_kp_{i}').id for i in range(21)]
+    kb = [int(m.site_bodyid[i]) for i in ks]; koff = np.stack([m.site_pos[i] for i in ks])
+    kp = np.stack([Ro.T@(d.site_xpos[i]-po) for i in ks])
+    pts = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] == ob and m.geom_contype[g] and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            mi = m.geom_dataid[g]; v = m.mesh_vert[m.mesh_vertadr[mi]:m.mesh_vertadr[mi]+m.mesh_vertnum[mi]]
+            vw = d.geom_xpos[g]+v@d.geom_xmat[g].reshape(3, 3).T; pts.append((vw-po)@Ro)
+    P = np.concatenate(pts); n_o = int(gc.get('imesh_n_obj', 50)); sel = [int(np.argmax(np.linalg.norm(P-P.mean(0), axis=1)))]
+    dmin = np.linalg.norm(P-P[sel[0]], axis=1)
+    for _ in range(n_o-1): j = int(np.argmax(dmin)); sel.append(j); dmin = np.minimum(dmin, np.linalg.norm(P-P[j], axis=1))
+    obj = P[sel]; V = np.concatenate([kp, obj])
+    E = set()
+    for t in Delaunay(V).simplices:
+        for a in range(4):
+            for b in range(a+1, 4): E.add((min(t[a], t[b]), max(t[a], t[b])))
+    src, dst = [], []
+    for i_, j_ in sorted(E): src += [i_, j_]; dst += [j_, i_]
+    src, dst = np.array(src), np.array(dst); kap = float(gc.get('imesh_kappa', 30.))
+    wt = np.exp(-kap*np.linalg.norm(V[src]-V[dst], axis=1)); den = np.zeros(len(V)); np.add.at(den, src, wt); w = wt/den[src]
+    D0 = np.zeros_like(V); np.add.at(D0, src, w[:, None]*(V[src]-V[dst]))
+    tf = lambda x_: torch.as_tensor(np.asarray(x_), dtype=torch.float32, device=dev)
+    env.x_goal['im'] = {'kb': torch.as_tensor(kb, device=dev), 'koff': tf(koff), 'obj': tf(obj), 'src': torch.as_tensor(src, device=dev),
+                        'dst': torch.as_tensor(dst, device=dev), 'w': tf(w), 'D0': tf(D0)}
+    print(f'goal imesh: {len(V)} vertices (21 hand keypoints + {len(obj)} pipette points), {len(E)} Delaunay edges, kappa {kap}', flush=True)
 
 
 def mix_kern(env, e, sig, unit):
@@ -827,15 +1059,86 @@ def _arm_delta(env, q_seed, Hs):
     return out
 
 
+def planner_init(env):
+    """(12-02, user: "the planner itself needs improving: approach to a pre-grasp offset and keep the fingers open until the handoff").
+    extras.planner modifies the re-anchored reference command BEFORE the handoff (the scripted approach that the student imitates; the policy's
+    residual is zero / ignored there): {"handoff_s": 3.3,
+      "open_s": 2.45       -- right-hand (relabelled: physical left) finger command held at the reference's most open pre-shape from this time
+                              until the handoff (null: reference fingers), released linearly over "release_s" (default 0.1 s) after it,
+      "standoff_mm": 40    -- pre-grasp offset of the wrist target, BACK along the reference approach direction (the wrist motion
+                              dir_s [ta, tb], default [2.2, 3.0] s, reversed; in the measured holder frame, so it follows the pipette),
+      "standoff_in_s": [t0, t1]  -- ramped in (default [1.0, 2.0] s, the hand is far away there),
+      "approach_s": [t2, t3]     -- straight final approach: standoff -> 0 over [t2, t3] (t3 <= handoff)}.
+    Arm: IK of R arm to H_meas . Trans(s(t) n) . FK(q_ref) (holder_step); fingers: delta to the open pose in env.x_hdelta (arm_command adds it)."""
+    pc = env.xcfg.get('planner'); env.x_plan = None
+    if not pc: return
+    dev = env.device; nf = env.nframes; fk = lambda s: int(round(float(s)/.01)); hk = fk(pc['handoff_s'])
+    fc = torch.as_tensor([i for i, n in enumerate(env.action_names) if n.startswith('r_')], device=dev)
+    ok = fk(pc['open_s']) if pc.get('open_s') is not None else None
+    tt = torch.arange(nf, device=dev, dtype=torch.float32)*.01; d = float(pc.get('standoff_mm', 0.))*1e-3
+    if d > 0:
+        t0, t1 = pc.get('standoff_in_s', [1., 2.]); t2, t3 = pc['approach_s']
+        up = ((tt-t0)/max(1e-6, t1-t0)).clamp(0, 1); down = ((t3-tt)/max(1e-6, t3-t2)).clamp(0, 1)
+        sched = d*torch.minimum(up, down)*(tt < hk*.01).float()
+    else: sched = torch.zeros(nf, device=dev)
+    ta, tb = pc.get('dir_s', [2.2, 3.0]); Wr = torch.as_tensor(env.W_ref['right'], dtype=torch.float32, device=dev)
+    v = Wr[fk(ta), :3, 3]-Wr[fk(tb), :3, 3]; n = v/v.norm()
+    rel = max(1, fk(pc.get('release_s', .1)))
+    env.x_plan = {'hk': hk, 'fc': fc, 'ok': ok, 'orow': (ok*env.per_frame if ok is not None else None), 's': sched, 'n': n, 'rel': rel}
+    print('planner: handoff %.2f s | fingers %s | standoff %.0f mm along %s (in %s s, approach %s s)' % (
+        hk*.01, ('open pose of %.2f s held' % (ok*.01)) if ok is not None else 'reference', d*1e3, np.round(n.cpu().numpy(), 2).tolist(),
+        pc.get('standoff_in_s', [1., 2.]) if d > 0 else '-', pc.get('approach_s') if d > 0 else '-'), flush=True)
+
+
+def planner_step(env, k, q_seed, Hs):
+    P = env.x_plan; pre = k < P['hk']
+    if P['ok'] is not None:   # fingers: open pose held until the handoff, released linearly over rel frames after it
+        w = torch.where(pre, torch.ones_like(k, dtype=torch.float32), (1.-(k-P['hk']).float()/P['rel']).clamp(0, 1))*(k >= P['ok']).float()
+        fc = P['fc']; dfc = env.cmd_sim[P['orow']][fc][None]-q_seed[:, fc]
+        env.x_hdelta[:, fc] = env.x_hdelta[:, fc]+w[:, None]*dfc
+    s = P['s'][k]; act = pre & (s > 0)
+    if act.any():   # pre-grasp standoff of the right (physical left) wrist, in the measured holder frame
+        cols = env.x_arm_side['R']; qs = q_seed[act][:, cols]; T = env.x_ik.fk('R', qs)
+        S = torch.eye(4, device=env.device).repeat(int(act.sum()), 1, 1); S[:, :3, 3] = s[act, None]*P['n'][None]
+        q, _, _ = env.x_ik.solve('R', Hs['stand'][act]@S@T, qs, qs, iters=6, margin=0.)
+        dq = env.x_hdelta[act]; dq[:, cols] = q-qs; env.x_hdelta[act] = dq
+
+
 def holder_step(env, k):
     """Per control step: the IK correction of the demo's arm command for the moved holders (applied in arm_command)."""
     if not getattr(env, 'x_hold', None): return
     row = (env.frame*env.per_frame).clamp(max=len(env.cmd_sim)-1); q_seed = env.cmd_sim[row]
+    for h_ in env.x_hold.values():
+        if h_.get('ref') is not None: _meas_blend(env, h_, k)   # (12-02) refined (wrist camera) estimate blended in
     Hs = {n: holder_T(env, n, k, meas=True) for n in env.x_hold}
     active = (env.x_hold['stand']['w'][k] > 0) | (env.x_hold['rack']['w'][k] > 0)
     env.x_hdelta.zero_()
     if active.any():
         dq = _arm_delta(env, q_seed[active], {n: T[active] for n, T in Hs.items()}); env.x_hdelta[active] = dq
+    if getattr(env, 'x_plan', None) is not None: planner_step(env, k, q_seed, Hs)   # (12-02) scripted approach planner
+
+
+def _grip_T(h, w, ids=None):
+    """(12-02, user: "some variation of the initial pipette location and initial hand grip location on the pipette could be randomized")
+    extras.holder.grip {axis_mm, roll_deg}: per episode the hand grips the pipette shifted along its long axis (uniform +-axis_mm) and rolled
+    about it (+-roll_deg); a nominal-world transform about the pipette's rest pose, applied to the hand only (arm start IK at the reset, and
+    the re-anchored command, both scaled by the holder weight w), never to the pipette, its place, or the reference used by the rewards."""
+    G = h['grip']; sl = slice(None) if ids is None else ids; ax, ro = G['ax'][sl]*w, G['roll'][sl]*w; a = G['a']; p0 = G['p0']; n = ax.shape[0]
+    K = torch.zeros(3, 3, device=a.device); K[0, 1], K[0, 2], K[1, 0], K[1, 2], K[2, 0], K[2, 1] = -a[2], a[1], a[2], -a[0], -a[1], a[0]
+    s, c = torch.sin(ro)[:, None, None], torch.cos(ro)[:, None, None]
+    R = torch.eye(3, device=a.device)[None]+s*K[None]+(1-c)*(K@K)[None]
+    T = torch.eye(4, device=a.device).repeat(n, 1, 1); T[:, :3, :3] = R
+    T[:, :3, 3] = p0[None]-(R@p0[None, :, None])[..., 0]+ax[:, None]*a[None]
+    return T
+
+
+def _meas_blend(env, h, k, ids=None):
+    """(12-02) extras.holder.meas_refine {at_s, blend_s, xy_mm, yaw_deg}: the "CV method" for the approach -- the coarse head-camera estimate
+    (meas_xy_mm / meas_yaw_deg) drives the reach; from at_s (the wrist ~10-15 cm from the pipette, the D405's working range) a wrist-camera
+    fit of the pipette refines it to xy_mm / yaw_deg error, blended in linearly over blend_s; the re-anchored command follows the estimate."""
+    R_ = h['ref']; sl = slice(None) if ids is None else ids
+    w = ((k.float()-R_['k0'])/R_['nb']).clamp(0, 1)
+    h['dm'][sl] = h['dm0'][sl]+w[:, None]*(h['dmr'][sl]-h['dm0'][sl]); h['thm'][sl] = h['thm0'][sl]+w*(h['thmr'][sl]-h['thm0'][sl])
 
 
 def holder_reset(env, ids, frames):
@@ -870,6 +1173,10 @@ def holder_reset(env, ids, frames):
             h['dm'][ids] = h['d'][ids]+e[:, :2]+XE['xy']*torch.randn(n, 2, device=dev, generator=env.gen); h['thm'][ids] = h['th'][ids]+e[:, 2]+XE['yaw']*torch.randn(n, device=dev, generator=env.gen)
         else:
             h['dm'][ids] = h['d'][ids]+h['m_xy']*torch.randn(n, 2, device=dev, generator=env.gen); h['thm'][ids] = h['th'][ids]+h['m_yaw']*torch.randn(n, device=dev, generator=env.gen)
+        if h.get('ref') is not None:   # (12-02) meas_refine: coarse estimate kept in dm0, refined (wrist camera) estimate drawn, blend by frame
+            R_ = h['ref']; h['dm0'][ids] = h['dm'][ids]; h['thm0'][ids] = h['thm'][ids]
+            h['dmr'][ids] = h['d'][ids]+R_['xy']*torch.randn(n, 2, device=dev, generator=env.gen); h['thmr'][ids] = h['th'][ids]+R_['yaw']*torch.randn(n, device=dev, generator=env.gen)
+            _meas_blend(env, h, frames, ids)
         if h.get('dzm') is not None:   # table height relative to the robot = -(robot base offset), measured with table_meas_mm noise
             bz_ = env.base_offz[ids] if getattr(env, 'base_offz', None) is not None else torch.zeros(n, device=dev)
             h['dzm'][ids] = -bz_+h['m_z']*torch.randn(n, device=dev, generator=env.gen)
@@ -910,7 +1217,11 @@ def holder_reset(env, ids, frames):
     if getattr(env, 'base_offz', None) is not None and not getattr(env, 'bz_ramp', True) and 'stand' in Hs:   # (11-17 b) the base is already
         # offset at the reset: the arm reaches the (table-fixed) targets from the raised / lowered base (as the re-anchored command will)
         Ha = dict(Hs); T_ = Hs['stand'].clone(); T_[:, 2, 3] = T_[:, 2, 3]-env.x_hold['stand']['w'][frames]*env.base_offz[ids]; Ha['stand'] = T_
-    dq = _arm_delta(env, qa, Ha); q[:, env.aq[env.x_arm]] += dq[:, env.x_arm]
+    Hg = Ha
+    if hs is not None and hs.get('grip') is not None:   # (12-02) the hand starts at its randomized grip location on the pipette (arms only)
+        G = hs['grip']; G['ax'][ids] = G['ax_r']*(2*torch.rand(n, device=dev, generator=env.gen)-1); G['roll'][ids] = G['roll_r']*(2*torch.rand(n, device=dev, generator=env.gen)-1)
+        Hg = dict(Ha); Hg['stand'] = Ha['stand']@_grip_T(hs, hs['w'][frames]*G['ramp'][frames], ids)
+    dq = _arm_delta(env, qa, Hg); q[:, env.aq[env.x_arm]] += dq[:, env.x_arm]
     # the command path starts from the re-anchored command too (else the rate limit drags the arm back toward the nominal command for ~0.1 s)
     Hm = {nm: holder_T(env, nm, frames, ids, meas=True) for nm in env.x_hold}
     row = (frames*env.per_frame).clamp(max=len(env.cmd_sim)-1); c = env.cmd_sim[row]; dqc = _arm_delta(env, c, Hm)
@@ -951,6 +1262,15 @@ def student_init(env):
     env.x_noref = sc.get('obs') == 'no_ref'; env.x_noprev = sc.get('prev_out', True) is False   # (11-18 f) prev_out false: zero previous-output inputs
     env.x_prevnoise = float(sc.get('prev_out_noise', 0.))   # (11-18 f) N(0, s) on each new previous-output input (normalised units): no exact copying, the
                                                             # history still tells the commanded-vs-measured offset that closed-loop correction needs
+    # (12-02, user: "just remove this from the observation: reference joint pose / command (4 future times), phase, progress") extras.student.ref_obs
+    # false: the actor keeps the joint history (q, qdot, previous output), the measurements, the re-anchoring delta, the wrist reference and the depth
+    # images; the reference tables (q_reference, base_command, plunger_reference at t+0/2/5/12), phase_onehot and clip_progress are dropped. The
+    # executed command is unchanged (reference + re-anchoring + residual): the controller still plays the reference, only the network no longer sees it.
+    env.x_noreftab = sc.get('ref_obs', True) is False
+    if env.x_noreftab and getattr(env, 'actor_layout', None) is not None:
+        keep = [L for L in env.actor_layout if L['name'].startswith(('q_measured', 'qdot_measured', 'prev_action'))]
+        assert [L['start'] for L in keep] == [i*env.nu for i in range(len(keep))], 'history block must come first'
+        env.actor_layout = keep; env.actor_dim = sum(L['size'] for L in keep)
     if env.x_noref:
         # (11-18, user: "it just needs (x, y, z) where the pipette is roughly located") actor input = joint history + episode progress + the
         # head camera's rough pipette position (+ the wrist depth images): no reference tables, no holder offsets, no wrist reference. The arm
@@ -963,8 +1283,13 @@ def student_init(env):
         a_ = env.x_objq['right']; env.x_pip0 = env.qpos_ref[0, a_:a_+3].float().clone(); env.x_pxyz = torch.zeros(env.num_envs, 3, device=dev)
         Rb_, cb_ = env.x_base_T[1], env.x_base_T[0]; env.x_pxyz_nominal = (Rb_.T@(env.x_pip0-cb_)).tolist()
         lay = [{'name': n_, 'start': i*env.nu, 'size': env.nu} for i, n_ in enumerate(f'{x}[t-{i}]' for i in range(env.H) for x in ('q_measured', 'qdot_measured', 'prev_action'))]
-        o = len(lay)*env.nu; lay.append({'name': 'clip_progress', 'start': o, 'size': 1}); o += 1
+        # (12-02) no_ref options: progress (default true) = the episode progress input; pip_yaw (default false) = also the head camera's pipette yaw
+        # estimate (rad, relative to its nominal table place: the stand estimate thm), needed once the placement yaw is randomized
+        env.x_noref_prog = sc.get('progress', True) is not False; env.x_pyaw = torch.zeros(env.num_envs, 1, device=dev) if sc.get('pip_yaw') else None
+        o = len(lay)*env.nu
+        if env.x_noref_prog: lay.append({'name': 'clip_progress', 'start': o, 'size': 1}); o += 1
         lay.append({'name': 'pipette_xyz_est_base_m (head camera, once at the start; nominal %s)' % [round(x, 4) for x in env.x_pxyz_nominal], 'start': o, 'size': 3}); o += 3
+        if env.x_pyaw is not None: lay.append({'name': 'pipette_yaw_est_rad (head camera, once at the start; vs the nominal place)', 'start': o, 'size': 1}); o += 1
         env.actor_layout = lay; env.actor_dim = o
         direct_init(env); depth_init(env); return
     if getattr(env, 'actor_layout', None) is not None:
@@ -1011,10 +1336,12 @@ def measure(env, ids, frames):
         else: out += [sp*torch.randn(n, 2, device=dev, generator=g), sy*torch.randn(n, 1, device=dev, generator=g)]
     env.x_meas[ids] = torch.cat(out, 1)
     if getattr(env, 'x_noref', False):   # (11-18) the rough pipette position (student_init, no_ref)
-        h = env.x_hold['stand']; Tm = _H(torch.ones(n, device=dev), h['dm'][ids], h['thm'][ids], h['c'])
+        h = env.x_hold['stand']; dm_, thm_ = (h['dm0'], h['thm0']) if h.get('ref') is not None else (h['dm'], h['thm'])   # (12-02) the COARSE head-camera
+        Tm = _H(torch.ones(n, device=dev), dm_[ids], thm_[ids], h['c'])                                                     # estimate, also for mid-task starts
         pm = (Tm[:, :3, :3]@env.x_pip0[None, :, None])[..., 0]+Tm[:, :3, 3]
         if h.get('dzm') is not None: pm[:, 2] = pm[:, 2]+h['dzm'][ids]
         cb_, Rb_ = env.x_base_T; env.x_pxyz[ids] = (pm-cb_[None])@Rb_
+        if getattr(env, 'x_pyaw', None) is not None: env.x_pyaw[ids] = thm_[ids][:, None]   # (12-02) the yaw estimate (same head-camera estimate)
 
 
 WRIST_REF_OFFSETS = (0, 2, 5, 12)   # = vega_res_env.OFFSETS (control steps)
@@ -1023,7 +1350,7 @@ WRIST_REF_OFFSETS = (0, 2, 5, 12)   # = vega_res_env.OFFSETS (control steps)
 def student_parts(env):
     if getattr(env, 'x_meas', None) is None: return []
     depth_update(env)   # (11-10) renders every cfg.every calls; the image lives in env.x_depth['obs'], not in the vector
-    if getattr(env, 'x_noref', False): return [env.x_pxyz]
+    if getattr(env, 'x_noref', False): return [env.x_pxyz]+([env.x_pyaw] if getattr(env, 'x_pyaw', None) is not None else [])
     XS = getattr(env, 'x_scan', None)
     if XS is not None and XS['obs'] == 'embedding': return [XS['emb'][XS['j']]]
     hd = env.x_hdelta[:, env.x_arm] if getattr(env, 'x_hold', None) else torch.zeros(env.num_envs, len(env.x_arm), device=env.device)
@@ -1286,7 +1613,11 @@ def load_model(path, extras):
     dc = depth_cfg(extras)
     if dc is None: return mujoco.MjModel.from_xml_path(str(path))
     sp = mujoco.MjSpec.from_file(str(path)); (pos, tgt) = dc['mount']; W, H = dc['res']; f = dc['f256']*W/256.
-    for side, s in (('right', 1.), ('left', -1.)):
+    # (12-01) lr_swapped: tasks whose LEFT / RIGHT labels are swapped (tracker/make_lr_template.py, the L4 left-hand line): 'right_wrist' is the
+    # PHYSICAL left wrist (frame S R S, S = diag(1, -1, 1)), so its camera takes the mirrored mount (s = -1), the real left-wrist camera; without it
+    # the camera sat on the back of the hand and never saw the pipette (scratchpad left/stu/wristcam_mount_check.png)
+    sw = -1. if dc.get('lr_swapped') else 1.
+    for side, s in (('right', sw), ('left', -sw)):
         p = np.array(pos)*[1, s, 1]; fw = np.array(tgt)*[1, s, 1]-p; fw /= np.linalg.norm(fw)
         zc = -fw; xc = np.cross([0, s, 0], zc); xc /= np.linalg.norm(xc); yc = np.cross(zc, xc); q = np.zeros(4)
         mujoco.mju_mat2Quat(q, np.stack([xc, yc, zc], 1).ravel())
@@ -1594,3 +1925,7 @@ def term_relax_init(env):
     C = env.xcfg.get('term_relax'); env.x_trelax = None
     if not C: return
     t = np.asarray(env.times); env.x_trelax = torch.as_tensor((t >= float(C['from_s'])) & (t <= float(C['to_s'])), device=env.device)
+    # (11-24) term_relax.min_rise_m: inside the window the pipette must also stay lifted (origin >= its rest height + min_rise_m); without it a
+    # pipette left lying on the table within drop_dist_m of the wrist was not a failure (kin_p01g1: never lifted, 0.94 "success")
+    env.x_trelax_z = float(env.O_ref['right'][0][2, 3])+float(C['min_rise_m']) if C.get('min_rise_m') is not None else None
+    env.x_trelax_zg = torch.as_tensor(t >= float(C.get('min_rise_from_s', C['from_s'])), device=env.device)   # from when (reference time) it applies

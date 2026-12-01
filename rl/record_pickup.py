@@ -9,6 +9,7 @@ ROOT = Path(_os.environ.get('G1PS_ROOT', str(HERE.parent/'deps_from_g1ps'))); sy
 import vega_res_env as E, gpu_train as GT, vega_extras as X
 p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argument('--ckpt', type=Path); p.add_argument('--student', type=Path); p.add_argument('--n', type=int, default=4)
 p.add_argument('--out', type=Path, required=True); p.add_argument('--perturb', action='store_true'); p.add_argument('--no-dr', action='store_true'); p.add_argument("--voc", type=float); p.add_argument("--start-frame", type=int, default=0)
+p.add_argument('--handoff-frame', type=int, help='(12-02) zero residual (re-anchored reference reach = scripted approach) before this frame, the policy after')
 p.add_argument('--full', action='store_true', help='(11-16) also save qvel and ctrl per step (CPU replay of contact forces: mj_forward at the recorded state)')
 p.add_argument('--student-env', action='store_true', help='(11-20) with --ckpt and a STUDENT config: the teacher in the deployable student env '
                '(same seed -> the same worlds / pushes as a --student run of that config, for side-by-side videos)')
@@ -37,7 +38,7 @@ elif a0.ckpt:
 if a0.student:
     import distill as D
     ck = torch.load(a0.student, map_location=env.device); DX = env.x_depth
-    stu = D.StudentCNN(ck['nin'], ck['nout'], ck['hidden'], (DX['H'], DX['W']), aux=ck.get('aux', 0)).to(env.device) if ck.get('depth') else D.Student(ck['nin'], ck['nout'], ck['hidden']).to(env.device)
+    stu = D.StudentCNN(ck['nin'], ck['nout'], ck['hidden'], (DX['H'], DX['W']), aux=ck.get('aux', 0), cams=(ck.get('depth') or {}).get('net_cams', (0, 1))).to(env.device) if ck.get('depth') else D.Student(ck['nin'], ck['nout'], ck['hidden']).to(env.device)
     stu.load_state_dict(ck['student']); stu.eval(); pol_teacher = pol; AUX = {}
     if a0.takeover is not None: assert pol_teacher is not None and a0.student_env, '--takeover needs --ckpt TEACHER --student-env'
     if ck.get('depth') and a0.aux_log and ck.get('aux'):
@@ -67,6 +68,7 @@ for i in range(n_steps):
         if a0.student and a0.takeover is not None:   # (11-20) the teacher drives every world from the takeover frame on
             act = torch.where((env.frame >= a0.takeover)[:, None], pol_teacher().clamp(-1, 1), act)
         if a0.zero_act: act[:, [i for i, n in enumerate(env.action_names) if n.startswith(tuple(a0.zero_act))]] = 0.   # (11-20) counterfactual
+        if a0.handoff_frame is not None: act = torch.where((env.frame < a0.handoff_frame)[:, None], torch.zeros_like(act), act)   # (12-02) scripted approach
         _, _, _, ex = env.step(act)
     f = (ex['reasons'] > 0).any(1).cpu().numpy(); k = env.frame.cpu().numpy(); ff = np.where((ff < 0) & f, k, ff)
     qs.append(env.qpos.cpu().numpy().copy()); fr.append(k.copy())

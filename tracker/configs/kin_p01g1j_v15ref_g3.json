@@ -1,0 +1,258 @@
+{
+ "task": "../../tasks/task_p01_pickup_glove1_v15",
+ "out": "../runs/kin_p01g1j_v15ref_g3",
+ "num_envs": 4096,
+ "max_env_steps": 400000000.0,
+ "wall_hours": 10.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": null,
+ "init_std": 0.1,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.05,
+   "elbow_height": 50.0,
+   "joint_margin": 1.0,
+   "finger_jerk": 0.02,
+   "thumb_prior": 0.5,
+   "posture": 0.1,
+   "finger_band": 0.2,
+   "tube_tilt": 0.0,
+   "arm_band": 0.1,
+   "finger_still": 0.05,
+   "pipette_seat": 0.0,
+   "contact_keep": 2.5,
+   "contact_drift": 2.5,
+   "contact_slip": 2.5,
+   "wrench_margin": 2.5,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 10.0,
+   "finger_contacts": 5.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 30.0,
+   "term_fail": 300.0,
+   "goal": 100.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 2.6,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 2.6,
+   "radial_from_s": 2.6,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 4.5,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "term_relax": {
+   "from_s": 2.4,
+   "to_s": 9.5,
+   "drop_dist_m": 0.16,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 3.0
+  },
+  "min_contacts_cfg": {
+   "from_s": 2.6,
+   "to_s": 9.5,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 2.0
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 2.6,
+   "to_s": 9.5
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.0,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "goal": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "held_dist_m": 0.14,
+   "lift_min_m": 0.05,
+   "inhand_pos_sigma_mm": [
+    10.0,
+    30.0
+   ],
+   "inhand_rot_sigma_deg": [
+    15.0,
+    45.0
+   ],
+   "upright_sigma_deg": [
+    10.0,
+    45.0
+   ],
+   "grip_sigma_rad": [
+    0.12,
+    0.4
+   ],
+   "parts": {
+    "inhand": 1.0,
+    "upright": 1.0,
+    "grip": 1.0,
+    "wrist": 1.0
+   },
+   "target": "tracker/grips/p01_glove_final_v15.npz",
+   "wrist_pos_sigma_mm": [
+    20.0,
+    60.0
+   ],
+   "wrist_rot_sigma_deg": [
+    15.0,
+    45.0
+   ],
+   "from_s": 7.5
+  }
+ },
+ "seed": 116,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 0.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.1,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 0.6,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": null,
+  "fine_ramp_steps": null
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "(11-26) kin_p01g1j_v15ref: route B of the user's \"put the final pose as v15, and final pose target in AMP to be both hand pose and pipette relative position to the hand\". g1i (goal target only, reference unchanged) stayed 0/64 to 2e8: glove grip -> v15 grip = 76 mm up the barrel + 66 deg about its axis, a full regrasp the goal alone never found. NEW reference tasks/task_p01_pickup_glove1_v15 (9.5 s): glove reference to 5.0 s unchanged; arm lifts the wrist 67 mm to the v15 target wrist 5.0-7.2 s (tracker/quick_regrasp.py --fix-arm --wrist-final --wrist-lift .07); sequential regrasp 7.5-8.7 s (thumb+index pinch, middle/ring/pinky open and rewrap while the pipette slides ~70 mm down, thumb to the cap, index under the hook); static v15 hold to 9.5 s; made physical by rl/opt_regrasp.py --start-s 5.0 (CEM, 1024 x 8 copies, 40 it: in-hand 7.0 mm / 2.5 deg, tilt 1.9 deg, 0 drops) + rl/ref_from_rollout.py --start-s 5.0 (zero residual 98 % within 5 mm / 5 deg). WARM START g1h model_150011904 (63/64 on the glove part) + its AMP discriminator; VOC 0. Goal target = v15 (tracker/grips/p01_glove_final_v15.npz: in-hand + fingers + wrist), weight 100, only from 7.5 s (goal.from_s; before it the target fights the reference). inhand_fine / axial / radial 0 (user, standing). term_relax / min_contacts / finger_contacts windows to 9.5 s. AMP until 5.0 s as g1h. (11-26) term_relax.drop_dist_m 0.1 -> 0.16 and goal.held_dist_m 0.1 -> 0.14: in the v15 grip the pipette origin is 102 mm from the wrist (glove grip 61 mm), so 0.1 flagged every regrasp as a drop and gated the goal off.",
+ "starts": null,
+ "entropy_coef": 0.003,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01g1j_v15ref_g3",
+  "group": "p01_glove1",
+  "tags": [
+   "teacher",
+   "glove1"
+  ]
+ },
+ "reward_print_every": 10,
+ "amp": {
+  "demo": "../glove1_data/amp_demo_v7_restv.npz",
+  "w": 30.0,
+  "lr": 0.0001,
+  "hidden": [
+   512,
+   256
+  ],
+  "gp": 20.0,
+  "logit_reg": 0.05,
+  "wd": 0.0001,
+  "updates": 2,
+  "batch": 4096,
+  "buffer": 524288,
+  "until_s": 5.0,
+  "demo_noise": 0.1,
+  "reward": "logit",
+  "reward_max": 1.5
+ }
+}

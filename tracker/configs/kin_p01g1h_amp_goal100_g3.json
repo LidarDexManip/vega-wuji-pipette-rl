@@ -1,0 +1,250 @@
+{
+  "task": "../../tasks/task_p01_pickup_glove1_sdkt",
+  "out": "../runs/kin_p01g1h_amp_goal100_g3",
+  "num_envs": 4096,
+  "max_env_steps": 800000000.0,
+  "wall_hours": 14.0,
+  "ckpt_minutes": 60,
+  "latest_minutes": 5,
+  "dr": null,
+  "init_std": 0.1,
+  "reward_scale": 0.01,
+  "group_scale": {
+    "FR": 1.0,
+    "AR": 0.1,
+    "FL": 0.05,
+    "AL": 0.04
+  },
+  "extras": {
+    "real_cmd": true,
+    "ema_alpha": 0.5,
+    "holder": {
+      "stand_xy_mm": 0,
+      "stand_yaw_deg": 0,
+      "stand_centre": "object",
+      "stand_geoms": false,
+      "stand_engage_mm": 15,
+      "rack_xy_mm": 0,
+      "rack_yaw_deg": 0,
+      "blend_s": 2.5,
+      "meas_xy_mm": 0,
+      "meas_yaw_deg": 0,
+      "engage_fix": true,
+      "stand_yaw_neg_frac": 0.3,
+      "table_meas_mm": 0.0,
+      "table_tilt_deg": [
+        0.0,
+        0.0
+      ]
+    },
+    "w": {
+      "contact_set": 0.0,
+      "contact_graph": 0.0,
+      "wrench_support": 0.0,
+      "free_finger_acc": 0.0,
+      "action_rate": 0.05,
+      "elbow_height": 50.0,
+      "joint_margin": 1.0,
+      "finger_jerk": 0.02,
+      "thumb_prior": 0.5,
+      "posture": 0.1,
+      "finger_band": 0.2,
+      "tube_tilt": 0.0,
+      "arm_band": 0.1,
+      "finger_still": 0.05,
+      "pipette_seat": 0.0,
+      "contact_keep": 2.5,
+      "contact_drift": 2.5,
+      "contact_slip": 2.5,
+      "wrench_margin": 2.5,
+      "tip_align": 0.0,
+      "inhand_fine": 1.0,
+      "inhand_axial": 1.0,
+      "pip_upright": 0.0,
+      "inhand_radial": 1.0,
+      "inhand_spin": 0.0,
+      "min_contacts": 10.0,
+      "finger_contacts": 5.0,
+      "final_pose": 0.0,
+      "final_pose_end": 0.0,
+      "alive": 30.0,
+      "term_fail": 300.0,
+      "goal": 100.0
+    },
+    "cmd_hz": 100,
+    "clamp_after_ff": true,
+    "band_on_deviation": true,
+    "temporal_off_gates": [
+      "gate_grasp_shift_right",
+      "gate_grasp_shift_left",
+      "gate_regrasp"
+    ],
+    "inhand_fine": {
+      "from_s": 2.6,
+      "sigma_mm": [
+        6.0,
+        20.0
+      ],
+      "axial_sigma_mm": [
+        3.0,
+        10.0
+      ],
+      "axial_from_s": 2.6,
+      "radial_from_s": 2.6,
+      "radial_sigma_mm": [
+        3.0,
+        10.0
+      ],
+      "spin_sigma_deg": [
+        5.0,
+        15.0
+      ]
+    },
+    "pip_upright": {
+      "from_s": 4.5,
+      "sigma_deg": [
+        5.0,
+        15.0
+      ]
+    },
+    "term_relax": {
+      "from_s": 2.4,
+      "to_s": 7.0,
+      "drop_dist_m": 0.1,
+      "min_rise_m": 0.05,
+      "min_rise_from_s": 3.0
+    },
+    "min_contacts_cfg": {
+      "from_s": 2.6,
+      "to_s": 7.0,
+      "links": 3
+    },
+    "rel_term": {
+      "from_s": 2.0
+    },
+    "speed_cap": 2.5,
+    "track_w": {
+      "object": 0.0,
+      "link": 0.0,
+      "joint": 0.0,
+      "wrist": 0.0,
+      "world": 0.0
+    },
+    "finger_contacts_cfg": {
+      "from_s": 2.6,
+      "to_s": 7.0
+    },
+    "final_pose": {
+      "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+      "column": "real_reached_rad",
+      "from_s": 5.0,
+      "ramp_s": 0.5,
+      "sigma_rad": [
+        0.4,
+        0.12
+      ],
+      "held_dist_m": 0.1,
+      "lift_min_m": 0.05,
+      "upright_sigma_deg": [
+        10.0,
+        30.0
+      ]
+    },
+    "active_sides": [
+      "right"
+    ],
+    "goal": {
+      "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+      "column": "real_reached_rad",
+      "held_dist_m": 0.1,
+      "lift_min_m": 0.05,
+      "inhand_pos_sigma_mm": [
+        10.0,
+        30.0
+      ],
+      "inhand_rot_sigma_deg": [
+        15.0,
+        45.0
+      ],
+      "upright_sigma_deg": [
+        10.0,
+        45.0
+      ],
+      "grip_sigma_rad": [
+        0.12,
+        0.4
+      ],
+      "parts": {
+        "inhand": 1.0,
+        "upright": 1.0,
+        "grip": 1.0
+      }
+    }
+  },
+  "seed": 114,
+  "ckpt_steps": 50000000.0,
+  "caps": {
+    "coeff": 0.1,
+    "norm": 0.01,
+    "cap": 25.0,
+    "pairs": 8192
+  },
+  "tracker": {
+    "voc_start": 1.0,
+    "voc_kp": 2000.0,
+    "voc_kd": 90.0,
+    "voc_free_frac": 0.1,
+    "warp": [
+      1.0,
+      1.0
+    ],
+    "curriculum": {
+      "success_threshold": 0.6,
+      "window_its": 5,
+      "factor": 0.8,
+      "floor": 0.05,
+      "min_its_per_level": 20
+    },
+    "press_progress_w": 0.0,
+    "voc_zero_by_steps": [
+      200000000.0,
+      500000000.0
+    ],
+    "fine_ramp_steps": null
+  },
+  "plunger_weight": 8.0,
+  "thumb_press_scale": 2.0,
+  "_note": "(11-23, user: \"use this as the reference to train a teacher policy; add a huge final reward to the final holding pose (the grip csv); for the tracking reward weigh more on the hand's motion and less on the hand-object relative position; a curriculum which allows some penetration at the beginning but gradually reduces it\") kin_p01g1: task_p01_pickup_glove1_gtt (= task_p01_pickup_glove1_gt + tracker/thicken_hand.py: fingers +0.5 mm, condim 4 on hand contacts, as v21t; hand = glove take right_pippite_1 11.5-15.4 s, pipette tracked in the video and optimized to the hand: palm <= 5 mm after lift-off, penetration <= 5 mm, upright at the end; 7.0 s = motion to 5.0 s + 2 s hold; kinematic; penetration while held <= 4.9 mm with the thicker fingers; contact_ref + audit 349/349). FROM SCRATCH (new reference; no inherited habits). Tracking: track_w link / joint 1 -> 2, wrist 0.5 -> 2, object 4 -> 1, world 0.5 (pipette world 0); inhand_fine / axial / radial 6 -> 1, inhand_spin 4 -> 0; pip_upright 4 from 4.5 s. Final pose (NEW extras.final_pose, rl/vega_extras.py): right fingers vs tracker/grips/right_hand_adjusted_grip_20261117.csv real_reached_rad, mean of exp(-(mean |dq| / sigma)^2) over sigma 0.4 / 0.12 rad while held (the reference end is 25.6 deg mean from the grip); w.final_pose 40 per step ramping in 5.0-5.5 s, w.final_pose_end 400 once at the end; the glove finger tracking (joint / link) x0.2 and object x0.5 from 5.0 s (track_w_windows). Contacts: min_contacts 60 -> 10, finger_contacts 10 -> 5 (2.6-7.0 s; the reference has 1 link on the pipette p50); min_contacts / finger_contacts / wrench_margin scaled by (1 - penetration allowance fraction): with negative pair margins a touching finger is not a contact, these would otherwise reward pressing INTO the pipette. Penetration curriculum (NEW tracker.pen_curriculum, tracker/tracker_env.py): hand-pipette pair margins -5 mm, right-hand geom margins -35 mm (the glove index goes 33 mm into the table at the grasp), full to 8e7 steps, linear to 0 at 4.5e8. VOC 1 with the success curriculum, capped linear 1 -> 0 over 2e8-5e8 steps. Pushes ramped in 1.5e8-3e8. Placement +-30 mm / +-15 deg; speed_cap 2.5 (the reference arm reaches 2.3 rad/s at human speed); no event gate / align servo / arm freeze (v16-v21 timeline specific). DR, smoothness, contact stability terms as v21e. 8e8 steps / 6.5 h on SD1 GPUs 0 5 6 (~1.3e8 steps / h there); the last ~3e8 steps with true contacts and no VOC. || (11-24) kin_p01g1b: fixes the kin_p01g1 loophole (that run never lifted the pipette: term_relax 2.4-7.0 s only failed on a 16 cm drop and the final_pose held gate was 16 cm, so leaving it on the table was \"success\" and still earned the grip reward). Now term_relax 2.4-7.0 s fails when the pipette is > 10 cm from the wrist (reference <= 5.5 cm from 2.4 s) OR, from 3.0 s, < 5 cm above its rest height (reference >= 12.8 cm from 3.0 s). The 5 cm relative checks stay off in that window: a zero-residual VOC replay of the reference itself trips them in ~27 % of worlds at 4.2 s (wrist lag at the fast wrist turn). final_pose only while held (<= 10 cm from the wrist), lifted (>= 5 cm) and x upright kernel (tilt sigma mixture 10 / 30 deg). Everything else as kin_p01g1. From scratch. || (11-24, user: \"increase the entropy to 0.01\") entropy_coef 0.001 -> 0.01 (new config key, tracker/train_tracker.py -> gpu_train PPO). kin_p01g1 at 0.001 already grew action_std 0.10 -> 0.21 over 1443 its; watch action_std. || (11-24, user: \"output the total rewards every certain numbers of steps and the split reward/cost for each value, maybe show that in wandb\") per-term reward accounting in train_tracker (progress.jsonl reward_terms / reward_share / reward_raw / episode_return, tensorboard + wandb reward/*, share/*, raw/*; a printed summary every reward_print_every its); wandb online, offline fallback without a login. || (11-24, user: \"only keep the tracking reward on right hand: finger joints 2, wrist 2, pipette 1\") track_w right: joint 2, wrist 2, object (pipette axis points in the hand frame) 1; link 0, world 0; left hand all 0 (its residual actions stay small: group_scale AL 0.04 / FL 0.05; the left-side termination checks are unchanged). track_w_windows kept (right joint x0.2, object x0.5 from 5.0 s). || (11-24, user: \"no tracking on left hand any more, totally remove any reward/cost related to left hand, just keep it static since it's not used\") extras.active_sides [\"right\"]: left residual = 0 (left arm / hand execute their static reference command), every reward / cost term on the right side only (action / torque rate, posture, arm / finger band, finger jerk / still, elbow height, joint margin, contact keep / drift / slip / wrench margin: right-hand values, no longer averaged with the idle left hand, i.e. ~x2 their former effective size), left termination checks off (non-finite only), left tracking 0, pushes on the right wrist only; action_std_active = right dims only (the zeroed left dims still sample noise). (11-24, user: \"make the minimal contact points from 2 to 3\") min_contacts_cfg.links 2 -> 3. || (11-24, user picked the Wuji SDK reference; \"remove the penetration curriculum\" for this run; hand-table penetration left in the reference: user chose option 1) task -> task_p01_pickup_glove1_sdkt = task_p01_pickup_glove1_sdk (fingers from wuji_sdk.RetargetSession on the glove skeleton, tracker/glove_sdk_retarget.py; pipette re-optimized; same wrist) + thicken_hand 0.5 mm condim 4, contact_ref (links within 2 mm while held p50 6), audit 349/349. tracker.pen_curriculum removed (was {\"pipette_mm\": 5.0, \"table_mm\": 35.0, \"full_until_steps\": 80000000.0, \"zero_by_steps\": 450000000.0, \"mode\": \"soft\", \"dmin\": 0.5}): true contacts from the start; the reference index tip goes up to 31 mm into the table 1.46-2.55 s (glove data), the policy has to keep it above. || (11-24) SD1 GPU 0 only (5 6 7 busy with another user, 1 2 4 others, 3 never): ~1.7e4 steps/s, so wall_hours 6.5 -> 14 to keep the step-based schedule (VOC zero by 5e8, 8e8 total). || (11-25, user: \"add a termination penalty or alive bonus; entropy to 0.003\") kin_p01g1c: kin_p01g1b (6.9e7 steps) knocked the pipette away within 0.1-0.4 s from every start before the grasp (eval VOC 0: 0/64 from 0 / 1.0 / 1.8 / 2.6 s; 64/64 held, tilt <= 9.1 deg from 3.0 / 4.0 / 5.0 s): ending early paid, a zero-residual VOC-1 replay of the reference itself earns -0.21..-0.26 / step (reward_scale units) at 2.6-4.5 s (min_contacts -0.17..-0.20: the reference has ~2 links pressing, not 3) and ~ -11 over the episode, vs ~0 for ending at once. NEW extras.w.alive 30 (+0.30 / step scaled, every step) and w.term_fail 300 (-3.0 once on a failure step; rl/vega_res_env.py), so following the reference is >= +0.04 / step everywhere. entropy_coef 0.01 -> 0.003 (g1b action_std_active 0.10 -> 0.33 by 7e7 steps; finger_still was the largest cost, 17-23 %). From scratch (g1b std is a learned parameter), seed 109. Everything else as kin_p01g1b. || (11-25, user: \"stop all randomization for now, and see how well it goes\") kin_p01g1d = kin_p01g1c with NO randomization: dr null (no gains / friction / mass / diameter / offsets / arm lag / base height / obs staleness), holder placement + measurement + table tilt 0, no pushes (extras.perturb removed). Probe (zero residual, VOC 0): with DR the open-loop arm lags 17-49 mm at the wrist by 2.0 s and the relative checks end 45/64 worlds there; without DR the reference grasp alone lifts 0/64 (fingers do not squeeze) but + 0.35 rad on every right flexion joint from 1.7 s lifts 64/64 -> the policy has to learn to close the grip (finger residual +-1 rad). Random start frames (RSI) and the VOC curriculum unchanged. Seed 110. || (11-25, user: \"instead of direct tracking error, use AMP style adversarial reward\"; \"v7 as the AMP data\") kin_p01g1e_amp: kin_p01g1d with every tracking weight 0 (track_w right joint / wrist / object 0, track_w_windows removed) and NEW config \"amp\" (tracker/amp.py): least-squares discriminator on (s_t, s_t+1) at 50 Hz, s = 20 right finger joints + pipette pose in the wrist frame (pos + z / x axes) + pipette lift + cos tilt; demo = glove take right_pippite_1 reps 2-4 (SDK fingers, v7 pipette, robot wrist via the builder calibration; tracker/amp_demo_v7.py, time scales 0.8-1.2, 4151 transitions; rep 1 left out, confidence 0 while held; the pipette position in the wrist frame shifted by the robot reference's held offset (-8.6, -19.5, -31.7) mm, else D separates on it alone); AMP only while the reference clock < 5.0 s (amp.until_s; the 5-7 s hold belongs to final_pose, the demo has no robot final grip); style reward max(0, 1 - 0.25 (D - 1)^2) x w 30 x reward_scale (<= +0.30 / step, as the alive bonus); gp 5, logit reg 0.05, D 512-256, 8 Adam steps / iteration. Terminations, task terms (final_pose, pip_upright, contacts, alive / term_fail) unchanged; the residual still acts around the sdkt reference command. Seed 111. || (11-25, user: \"make the pipette term its movement relative to its beginning state rather than relative to the hand; the discriminator only looks at the hand joint angles and the pipette's relative motion, all other factors taken out\") kin_p01g1f_amp_rest: kin_p01g1e_amp with the AMP state = 20 right finger joints + the pipette's motion since its rest pose (29): displacement H^T (p - p0) and world-frame rotation H^T (R R0^T) H (z / x columns), H = gravity-aligned frame of the rest pose (z up, x = heading of the rest pipette axis; invariant to the human vs robot world yaw and to the pipette roll on the table, rep 3 rests ~30 deg rolled); rest pose per world = reference frame 0 under the holder placement. Removed: pipette pose in the wrist frame (and its -8.6/-19.5/-31.7 mm offset), lift, cos tilt. Demo tracker/glove1_data/amp_demo_v7_rest.npz (amp_demo_v7.py --pipette rest, same reps / speeds / smoothing, 4151 transitions). Everything else as kin_p01g1e_amp (w 30, until_s 5.0, D 512-256, gp 5). From scratch, seed 112. || (11-25, user: \"weaken the discriminator: gp 5 -> 10-20, D updates 8 -> 2, demo noise 0.05-0.1, non-saturating reward\") amp gp 20, updates 2, demo_noise 0.1, reward \"logit\" = softplus(D) / softplus(1) capped 1.5 (g1e: max(0, 1 - 0.25 (D - 1)^2), 0 with no gradient for D <= -1; its agent sat at D -0.97). Local smoke 0.67M steps (256 envs): D demo +0.46 / agent -0.50, clip (D <= -1) 2 %, vs +0.76 / -0.77 for gp 5 / 8 updates; gp 10 / noise 0.05: +0.55 / -0.60. New logs amp_clip_frac, amp_d_active, amp_r_active (AMP-active transitions only). || (11-25, user: \"also add the hand joint velocities as discriminator inputs\") demo -> tracker/glove1_data/amp_demo_v7_restv.npz (amp_demo_v7.py --pipette rest --finger-vel): + the 20 right finger joint velocities after the angles (sim qvel; demo = derivative of the smoothed angle spline in sim time, median |v| 0.18 rad/s, p95 1.4 vs the sdkt reference 0.11 / 1.2), 49 features. || (11-25, user: \"for AMP, make the goal reward w^G the final optimal holding position of hand and pipette\"; picked: pipette goal = in-hand pose + upright, every step with gates, replace final_pose / final_pose_end / pip_upright, share GPU 7 with g1f) kin_p01g1g_amp_goal: kin_p01g1f_amp_rest + NEW extras.goal (rl/vega_extras.py), r = w^G r^G + w^S r^S (AMP) + the contact / alive / smoothness terms; r^G in [0, 1] every step = mean of inhand (pipette pose in the right wrist frame vs the reference LAST frame: 0.5 position kernel sigma 10 / 30 mm + 0.5 geodesic rotation kernel 15 / 45 deg; ungated), upright (tilt from vertical, 10 / 45 deg; only held (<= 10 cm from the wrist) + lifted (>= 5 cm)), grip (20 right fingers vs the grip csv real_reached_rad, mean |dq| 0.12 / 0.4 rad; held + lifted). w.goal 30 (max +0.30 / step scaled = the AMP max, the paper's w^G = w^S); w.final_pose / final_pose_end / pip_upright 0. The csv grip at the reference-end pipette pose: 24.5 deg mean from the reference fingers, no deep penetration (palm -2.4 mm, ring tip -0.2 mm), few contacts. From scratch, seed 113. || (11-25, user: \"sure do 1\") kin_p01g1h_amp_goal100: kin_p01g1g_amp_goal with extras.w.goal 30 -> 100 (g1g at 4e7 steps: goal 12% of positive reward, gated tilt 12 -> 31 deg, in-hand angle error 23 -> 40 deg); seed 114, own SD1 GPU.",
+  "starts": null,
+  "entropy_coef": 0.003,
+  "wandb": {
+    "project": "vega-pipette",
+    "mode": "online",
+    "name": "kin_p01g1h_amp_goal100_g3",
+    "group": "p01_glove1",
+    "tags": [
+      "teacher",
+      "glove1"
+    ]
+  },
+  "reward_print_every": 10,
+  "amp": {
+    "demo": "../glove1_data/amp_demo_v7_restv.npz",
+    "w": 30.0,
+    "lr": 0.0001,
+    "hidden": [
+      512,
+      256
+    ],
+    "gp": 20.0,
+    "logit_reg": 0.05,
+    "wd": 0.0001,
+    "updates": 2,
+    "batch": 4096,
+    "buffer": 524288,
+    "until_s": 5.0,
+    "demo_noise": 0.1,
+    "reward": "logit",
+    "reward_max": 1.5
+  }
+}

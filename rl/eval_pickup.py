@@ -28,7 +28,10 @@ p.add_argument('--task', type=Path, help='default: the config\'s task'); p.add_a
 p.add_argument('--no-dr', action='store_true'); p.add_argument('--perturb', action='store_true'); p.add_argument('--no-holder', action='store_true', help='pipette at its nominal place')
 p.add_argument('--voc', type=float, help='virtual object controller scale (tracker env; zero-residual checks)')
 p.add_argument('--pen-allow', type=float, help='(11-24) tracker env: penetration allowance fraction of the config\'s tracker.pen_curriculum (1 = full); default none = true contacts');
-p.add_argument('--start-frame', type=int, default=0); p.add_argument('--dump-worlds', type=Path, help='per-world outcome + DR draws (npz)'); p.add_argument('--mount-rand', type=float, nargs=2, metavar=('XYZ_MM', 'RPY_DEG'))
+p.add_argument('--start-frame', type=int, default=0); p.add_argument('--dump-worlds', type=Path, help='per-world outcome + DR draws (npz)');
+p.add_argument('--handoff-frame', type=int, help='(12-02, user: "use a heuristic planner or CV method for that approach rather than letting the '
+               'teacher policy learn it") before this reference frame every world runs with ZERO residual, i.e. the reference reach re-anchored to the '
+               'measured pipette pose (extras.holder) = a scripted approach planner; the policy acts from this frame on'); p.add_argument('--mount-rand', type=float, nargs=2, metavar=('XYZ_MM', 'RPY_DEG'))
 a0 = p.parse_args(); t_start = time.time()
 C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve()
 task = (a0.task or rel(C['task'])).resolve()
@@ -46,7 +49,7 @@ if a0.voc is not None:
     import tracker_env as TE; TR = C.get('tracker', {})
     env = TE.BimanualGpuEnv(task, N, seed=123, nconmax=200, njmax=1600, naconmax_per_world=400, terminate=False, auto_reset=False,
                             voc_scale=a0.voc, voc_kp=TR.get('voc_kp', 2000.), voc_kd=TR.get('voc_kd', 90.), voc_free_frac=0.,
-                            **({'pen_allow': {k_: TR['pen_curriculum'][k_] for k_ in ('pipette_mm', 'table_mm')}} if a0.pen_allow is not None else {}), **kw)
+                            **({'pen_allow': {k_: TR['pen_curriculum'][k_] for k_ in ('pipette_mm', 'table_mm', 'mode', 'dmin') if k_ in TR['pen_curriculum']}} if a0.pen_allow is not None else {}), **kw)
     if a0.pen_allow is not None: env.set_pen_allow(a0.pen_allow)
 else:
     assert a0.pen_allow is None, '--pen-allow needs --voc (tracker env)'
@@ -61,11 +64,16 @@ if a0.student:
     ck = torch.load(a0.student, map_location=env.device)
     if ck.get('depth'):
         DX = env.x_depth; assert DX is not None, 'student uses depth images: the config needs extras.student.depth'
-        stu = D.StudentCNN(ck['nin'], ck['nout'], ck['hidden'], (DX['H'], DX['W']), aux=ck.get('aux', 0)).to(env.device)
+        stu = D.StudentCNN(ck['nin'], ck['nout'], ck['hidden'], (DX['H'], DX['W']), aux=ck.get('aux', 0), cams=(ck.get('depth') or {}).get('net_cams', (0, 1))).to(env.device)
     else: stu = D.Student(ck['nin'], ck['nout'], ck['hidden']).to(env.device)
     stu.load_state_dict(ck['student']); stu.eval()
     assert ck['nin'] == env.obs_actor.shape[1], (ck['nin'], env.obs_actor.shape)
     policy = (lambda: stu(env.obs_actor, env.x_depth['obs'])) if ck.get('depth') else (lambda: stu(env.obs_actor))
+    if ck.get('direct'):   # (12-02, as record_pickup) direct student: every world executes its ABSOLUTE command (env.x_dcmd), no reference / re-anchoring
+        assert getattr(env, 'x_direct', False), 'config must have extras.student.direct'
+        mu_, sd_ = ck['cmd_mu'].to(env.device), ck['cmd_sd'].to(env.device); pol_d = policy; env.x_dmask = torch.ones(N, dtype=torch.bool, device=env.device)
+        def policy():
+            y = pol_d(); env.x_dcmd = mu_+sd_*y[:, :env.nu]; env.x_go = y[:, env.nu] > 0; return torch.zeros(N, env.nu, device=env.device)
 dev = env.device; m = env.mjm
 env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.full((N,), a0.start_frame, dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
 if env.obs_mode == 'deployable': env._observe_deployable()
@@ -81,6 +89,7 @@ zmax = torch.zeros(N, device=dev); inhand_max = torch.zeros(N, device=dev); hold
 for i in range(steps):
     with torch.inference_mode():
         act = policy().clamp(-1, 1) if policy is not None else torch.zeros(N, env.nu, device=dev)
+        if a0.handoff_frame is not None: act = torch.where((env.frame < a0.handoff_frame)[:, None], torch.zeros_like(act), act)   # (12-02) scripted approach
         obs, rew, done, ex_ = env.step(act)
     k = env.frame.clamp(max=nfr-1); live = first_fail < 0; f_any = (ex_['reasons'] > 0).any(1)
     newly = f_any & live; first_fail[newly] = k[newly]; fail_reason[newly] = ex_['reasons'][newly].long()
@@ -96,6 +105,12 @@ loc = E.rinv(W)@O; rr = env.rel_ref['right'][nfr-1]; ipe = (loc[:, :3, 3]-rr[Non
 thumb = ((sx[:, th_site]-O[:, :3, 3])[:, None, :]@O[:, :3, :3])[:, 0]; the = (thumb-torch.as_tensor(th_ref, dtype=torch.float32, device=dev)).norm(dim=-1)
 tilt = torch.rad2deg(torch.arccos(O[:, 2, 2].clamp(-1, 1)))
 c = lambda x: x.cpu().numpy()
+gx_ = getattr(env, 'x_goal', None); goal_ = {}
+if gx_ is not None and 'W' in gx_:   # (11-26) end state vs extras.goal.target (tracker/glove_final_target.py): pipette in the wrist, wrist in the world, fingers
+    Tg_ = gx_['T']; Wt_ = gx_['W']
+    goal_ = {'goal_inhand_mm': c((loc[:, :3, 3]-Tg_[None, :3, 3]).norm(dim=-1))*1e3, 'goal_inhand_deg': np.degrees(c(E.rot_angle(loc[:, :3, :3], Tg_[None, :3, :3].expand(N, 3, 3)))),
+             'goal_wrist_mm': c((W[:, :3, 3]-Wt_[None, :3, 3]).norm(dim=-1))*1e3, 'goal_wrist_deg': np.degrees(c(E.rot_angle(W[:, :3, :3], Wt_[None, :3, :3].expand(N, 3, 3)))),
+             'goal_fingers_deg': np.degrees(c((env.qpos[:, env.aq][:, gx_['ai']]-gx_['q']).abs().mean(1)))}
 end_ok = c(first_fail < 0); lifted = c(zmax >= .08); hold = c((pe <= .02) & (ae <= math.radians(15)) & (ipe <= .015) & (iae <= math.radians(15))) & end_ok
 thumb_ok = c(the <= .015) & end_ok; succ = end_ok & lifted & hold & thumb_ok
 ff = c(first_fail); fr = c(fail_reason)
@@ -107,7 +122,8 @@ res = {'config': str(a0.config), 'task': str(task), 'policy': str(a0.ckpt or a0.
        'first_fail_s_p10_50_90': [round(float(t[int(np.percentile(ff[ff >= 0], x))]), 2) for x in (10, 50, 90)] if (ff >= 0).any() else None,
        'fail_reasons': reasons.most_common(6),
        'end_mm_p50_p90_max': {'pipette_pos': q(c(pe)[end_ok]*1e3), 'pipette_axis_deg': q(np.degrees(c(ae)[end_ok])), 'inhand_pos': q(c(ipe)[end_ok]*1e3),
-                              'inhand_deg': q(np.degrees(c(iae)[end_ok])), 'thumb_vs_ref': q(c(the)[end_ok]*1e3), 'tilt_from_vertical_deg': q(c(tilt)[end_ok])},
+                              'inhand_deg': q(np.degrees(c(iae)[end_ok])), 'thumb_vs_ref': q(c(the)[end_ok]*1e3), 'tilt_from_vertical_deg': q(c(tilt)[end_ok]),
+                              **{k_: q(v_[end_ok]) for k_, v_ in goal_.items()}},
        'hold_drift_mm_p50_p90_max': q(c(hold_drift)[end_ok]*1e3), 'inhand_err_max_mm_p50_p90_max': q(c(inhand_max)*1e3), 'lift_max_mm_p50': round(float(np.median(c(zmax)))*1e3, 1),
        'pushes': (int(env.x_pert['pushes']) if getattr(env, 'x_pert', None) else 0), 'push_active_frac': (round(env.x_pert['active']/max(1, env.x_pert['steps']), 3) if getattr(env, 'x_pert', None) else 0), 'wall_s': round(time.time()-t_start, 1)}
 print(json.dumps(res, indent=1))
@@ -116,5 +132,6 @@ if a0.dump_worlds:   # (11-15) per-world outcome and randomisation draws (dr_vec
     h_ = env.x_hold['stand'] if getattr(env, 'x_hold', None) else None
     np.savez(a0.dump_worlds, end_ok=end_ok, hold=hold_ & end_ok, first_fail=ff, reason=fr, dr_vec=c(env.dr_vec) if env.dr_on else np.zeros((N, 1)),
              place_d=c(h_['d']) if h_ else np.zeros((N, 2)), place_th=c(h_['th']) if h_ else np.zeros(N), meas_d=c(h_['dm']) if h_ else np.zeros((N, 2)),
-             inhand_mm=c(ipe)*1e3, inhand_deg=np.degrees(c(iae)), tilt_deg=c(tilt), lift_mm=c(zmax)*1e3, inhand_err_max_mm=c(inhand_max)*1e3, nu=env.nu, action_names=np.array(env.action_names))
+             inhand_mm=c(ipe)*1e3, inhand_deg=np.degrees(c(iae)), tilt_deg=c(tilt), lift_mm=c(zmax)*1e3, inhand_err_max_mm=c(inhand_max)*1e3, nu=env.nu, action_names=np.array(env.action_names), **goal_,
+             **({'torsion_m': c(env.x_tors)} if getattr(env, 'x_tors_rng', None) is not None else {}))   # (12-01) per-world torsion draw (dr.torsion_hand_object [lo, hi])
 if a0.out: a0.out.parent.mkdir(parents=True, exist_ok=True); a0.out.write_text(json.dumps(res, indent=1)+'\n')

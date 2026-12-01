@@ -69,7 +69,7 @@ def _train_cfg(args):
     return {'num_steps_per_env': args.steps_per_env, 'save_interval': 10**9, 'obs_groups': {'actor': ['policy'], 'critic': ['policy']},
             'logger': 'tensorboard', 'check_for_nan': True,
             'algorithm': {'class_name': 'PPO', 'num_learning_epochs': 5, 'num_mini_batches': 4, 'clip_param': .2, 'gamma': .99, 'lam': .95,
-                          'value_loss_coef': 1., 'entropy_coef': .001, 'learning_rate': args.lr, 'max_grad_norm': 1., 'schedule': 'adaptive',
+                          'value_loss_coef': 1., 'entropy_coef': float(getattr(args, 'entropy_coef', .001)), 'learning_rate': args.lr, 'max_grad_norm': 1., 'schedule': 'adaptive',
                           'desired_kl': .01},
             'actor': {'class_name': 'MLPModel', 'hidden_dims': [512, 256, 128], 'activation': 'elu', 'obs_normalization': True,
                       'distribution_cfg': {'class_name': 'GaussianDistribution', 'init_std': args.init_std, 'std_type': 'scalar'}},
