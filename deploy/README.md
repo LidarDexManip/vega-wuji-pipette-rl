@@ -18,6 +18,10 @@ This runs the deployable student (`results/student_d02v3_ego_ftmount_g3/final.pt
 | `deploy/env_check.py` | `.venv-rl-head` | Real table setup vs the task scene: the scene projected on the real image, rendered from the same camera (real − scene depth), top-down height maps. |
 | `deploy/wristcam.py` | `.venv-rl-head` | Turns D405 z-depth into the student's 96×72 images. `python deploy/wristcam.py` prints the trained mount axes. |
 | `deploy/run_student.py` | `.venv-rl-head` | The runner: start pose, run, log. |
+| `deploy/direct_core.py` | `.venv-rl-head` | Direct (absolute-command) students, e.g. `student_p01L4Ad2cDt`: see "Direct students" below. The runner picks it from the checkpoint. |
+| `deploy/direct_start.py` | `.venv-rl-head` (GPU) | A direct student's start command for a measured pipette place, computed with the training env. |
+| `deploy/test_direct_parity.py` | `.venv-rl-head` (GPU) | Steps the direct core and the training env in lockstep. |
+| `deploy/p01_start.py` | `.venv-rl-head` | p01 tasks: the pipette's place and the table height from one head capture → `measurement.json`. |
 | `deploy/hw/bridge.py` (`run_bridge.sh`) | Dexmate `.venv` | Owns the arms and hands, streams 100 Hz, enforces the limits. `--fake` runs it with no robot. |
 | `deploy/hw/head_capture.py` (`run_head_capture.sh`) | Dexmate `.venv` | Read-only: head depth, image, IMU, neck and arm joints → `.npz`. |
 | `deploy/hw/head_pose.py` (`run_head_pose.sh`) | Dexmate `.venv` | **Moves the head** slowly to the calibrated pose (0.878, 0.017, 0.386). |
@@ -264,3 +268,57 @@ How it was measured: `deploy/hw/arm_track.py` (moves the arms) and `deploy/arm_t
 ## Real vs simulated depth figures (11-16)
 
 Made with `deploy/depth_figures.py`. Output: `~/Pictures/vega-depth-figures/{head,wrist}_real_vs_sim_depth.png`.
+
+## Direct students: `student_p01L4Ad2cDt`, physical left hand (12-01)
+
+The direct student is one network that runs the whole episode: 10.74 s, 537 steps. It outputs the absolute joint command, so no reference playback and no IK re-anchoring run on the robot. The trainer's reference for it is the Direct Student Deployment Guide. When the checkpoint has `direct`, `run_student.py` uses `deploy/direct_core.py` instead of the residual core. The task scene is relabelled: `R_arm_*` / `r_*` are the physical left arm and hand. Joint values, signs and order are the same as the robot's (`tracker/make_lr_template.py` renames the joints; it does not mirror them). So the bridge's [left, right] arrays line up without changes.
+
+The core reproduces the training env's direct path, checked by `test_direct_parity.py`:
+
+- **Inputs:** 491 floats.
+  - Joint history: (q, qdot, previous output) for the last 3 steps. Finger qdot is the 50 Hz first difference.
+  - Episode progress.
+  - The head camera's pipette estimate, measured once: the body origin in `base_link`, and the yaw offset from the nominal place.
+- **Image:** the physical left wrist D405 as the network's camera 0, fed unrotated like the old left camera. The network does not mirror camera 0. Camera 1 is zeros.
+- **Command path:** cmd = `cmd_mu` + `cmd_sd`·y, then:
+  - EMA 0.25.
+  - Fingers: a linear ramp over the step.
+  - Arm: two 100 Hz ticks (midpoint, then end), each clamped to the joint limits − 0.1 rad, then rate-limited to 2.5 rad/s.
+- **Robot side:** the arm is streamed as (q, qd = the slope of the streamed target) through `set_joint_pos_vel`. The inactive side is held at its start values (`--hold-idle 1`). At the end the bridge holds the last targets.
+
+Where the training code differs from the guide:
+
+- **Clamp before rate limit:** the code clamps first, then rate-limits. The guide states the reverse. The core follows the code.
+- **Start pose:** training resets at reference frame 0, then re-anchors the start command by IK toward the *measured* pipette place. The weight is the holder weight at frame 0, which is 1 when the pipette rests at its place. So the trained start equals the checkpoint's `start_cmd` only for the nominal place. On `task_p01_pickup_v21t` it moved up to 0.45 rad for a 6 cm offset. `direct_start.py` computes the start for the measurement and prints the frame-0 weight and the difference.
+- **Progress clock:** progress is the reference's `clip_progress` if the task has one, else frame / 1074.
+
+### Run order
+
+1. Head capture and `zed_calib.py analyse`, as in the procedure above.
+2. `p01_start.py CAPTURE.npz --task tasks/task_p01L4vtec_left_take4 --config rl/configs/student_p01L4Ad2cDt.json`. Output: `measurement.json` with the pipette's place against nominal and the table height. It warns outside the trained ranges: ±60 mm and ±20° for the pipette, ±4 mm for the table, since the table height was never randomised in training.
+3. `direct_start.py --task ... --config ... --ckpt ... --meas CAPTURE_p01/measurement.json`. Output: `CAPTURE_p01/direct_start.json`.
+4. Bridge and D405 stream, as before.
+5. `run_student.py --ckpt results/student_p01L4Ad2cDt_it240/student_p01L4Ad2cDt_it240_deploy.pt --config rl/configs/student_p01L4Ad2cDt.json --task tasks/task_p01L4vtec_left_take4 --meas CAPTURE_p01/measurement.json --start CAPTURE_p01/direct_start.json --wristcam jetson --d405 335122270560 335122271104`. Use `--goto-only` first. `--steps N` stops early (guide stages: 150 steps = 3.0 s, 175 = 3.5 s).
+
+### Verified (12-01)
+
+- **Parity, real task and checkpoint:** `test_direct_parity.py --task tasks/task_p01L4vtec_left_take4 --config rl/configs/student_p01L4Ad2cDt.json --ckpt results/student_p01L4Ad2cDt_it240/student_p01L4Ad2cDt_it240_deploy.pt --worlds 8`. It ran all 537 steps × 8 worlds with random pipette placements (offsets up to 71 mm and 11°).
+  - Checkpoint `cmd_mu`, `cmd_sd` and nominal pipette = the env built from the task, exactly.
+  - Observation: max diff 9.5e-7.
+  - Arm targets and ticks: 2.4e-7. Finger targets: exact.
+  - Images and episode clock: identical.
+  - Network CPU vs GPU: 6.8e-4.
+  - `direct_start.py`'s start command = the env's reset command, exactly.
+  - This test steps the env with its rewards, and the goal reward needs real hand–pipette contacts. So it needs `assets/` next to `tasks/`; the `assets/` folder of `p01_c7rref25s_it275_bundle.tar.gz` covers all 152 mesh files of this scene. With the 1 mm sphere stand-ins it stops in `goal_graph_init`.
+- **The start depends on the placement:** the holder weight at frame 0 is 1.0 for this task. In the parity worlds the trained start command was 0.16–0.23 rad from the checkpoint's frame-0 command. `direct_start.py`: the nominal place gives exactly frame 0; 2 cm and 5° move the arm start up to 0.08 rad (`R_arm_j4`). So use `--start` from `direct_start.py` for every measurement.
+- **Parity on the local p01 task:** a derived direct config with a random network, 919 steps × 4 worlds. Same agreement as above.
+- **Fake-bridge rehearsals** with the real checkpoint, two runs:
+  - Nominal place, no task: 537 steps, compute 1.1 ms mean / 1.6 ms max, no late steps. Left-arm targets up to 2.19 rad/s; right side held exactly; the sent qd = the target slope.
+  - Task, an example measurement and its start file: the measurement's task checked, the clearance check ran (lowest point 13.8 cm), 537 steps at 1.1 ms mean.
+
+### Open before the first robot run
+
+- **Wrist camera:** compare the physical left camera against a render of scene camera 0 at the same pose: orientation, and which row is up.
+- **Joint check:** a static-pose test of joint order and signs on the physical left arm and hand.
+- **Table height:** the student only saw the scene's table height (2 mm measurement noise). On 11-20 the real table measured about 2 cm below the old p01 scene's.
+- **Finger speed cap:** finger targets in the rehearsal peaked at 6.7 rad/s, against the bridge's `--run-hand-speed` of 6. Consider 8 for direct runs.

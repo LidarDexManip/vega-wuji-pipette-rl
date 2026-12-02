@@ -135,13 +135,33 @@ class Robot:
                             rec.append((time.monotonic(), 0 if side == 'left' else 1, hus, q.copy(), eff.copy()))
             self.hands = Hands(mit_gains=(a.hand_kp, a.hand_kd), current_limit=a.hand_current_limit); self.hands.rec = None
             found = self.hands.discover(); print('wuji discovery:', found, flush=True)
-            for side in ('left', 'right'):
+            # (12-02) --hand-sides left: only the physical left hand (the L4 direct student's); the other reports its last command as its state
+            self.hand_sides = [x.strip() for x in a.hand_sides.split(',') if x.strip()]; self.hand_last = {'left': None, 'right': None}
+            for side in self.hand_sides:
                 self.hands.connect(side); self.hands.wait_position(side)
                 print(f'{side} hand {self.hands.serials[side]} fw {self.hands.firmware[side]} connected; gains written {a.hand_kp}/{a.hand_kd}', flush=True)
             if execute:
-                for side in ('left', 'right'):
+                for side in self.hand_sides:
                     self.hands.enable(side, self.hands.positions()[side])
                     print(f'{side} hand enabled holding its measured pose; disabled joints: {self.hands.faults[side]}', flush=True)
+            self.regs = {}
+            if execute and a.hand_force_limit:
+                # (12-02, user: "when the hand do the grip, add compliance control at a limit of 10N") Dexmate's HACo fingertip force regulator
+                # (wuji_teleop/hand_compliance.py) on every hand command: each fingertip's force estimated from the motor currents through its
+                # Jacobian (uncalibrated N: the SDK's 1 N*m/A placeholder), in contact clipped to the limit by bending the finger reference back;
+                # free motion passes through unchanged. Its virtual stiffness is scaled with the written kp (its defaults assume kp 1.5).
+                from dataclasses import replace
+                from wuji_teleop.vega_bimanual_sim import load_bimanual_scene
+                from wuji_teleop.hand_compliance import FingertipJacobians, HandForceRegulator, ComplianceParams
+                from wuji_teleop.hand_load import JointLoad
+                hm_model, _, _, hand_models = load_bimanual_scene()
+                params = ComplianceParams().with_force_limit(a.hand_force_limit)
+                params = replace(params, stiffness=params.stiffness*max(1., a.hand_kp/1.5))
+                for side in self.hand_sides:
+                    hm = hand_models[side]; load = JointLoad.for_serial(self.hands.serials[side])
+                    self.regs[side] = HandForceRegulator(FingertipJacobians(hm_model, hm, side), hm.lower, hm.upper, params, load_source=(lambda L=load: L))
+                    print(f'{side} hand: fingertip force limit {a.hand_force_limit:g} N (HACo regulator, stiffness {params.stiffness:.1f} N/m, '
+                          f'load table {"yes" if load is not None else "none"})', flush=True)
 
     def read(self):
         out = dict(arm_q=np.full(14, np.nan), arm_qd=np.zeros(14), arm_age=0., hand_q=np.full(40, np.nan), hand_age=(0., 0.))
@@ -156,10 +176,11 @@ class Robot:
                 ages.append(now-self._ts_seen[side])
             out['arm_age'] = max(ages)
         if self.hands is not None:
-            pos = self.hands.positions()
+            pos = self.hands.positions(); hs = getattr(self, 'hand_sides', ['left', 'right'])
             for i, side in enumerate(('left', 'right')):
-                if pos[side] is not None: out['hand_q'][20*i:20*i+20] = pos[side]
-            out['hand_age'] = tuple((self.hands.feedback_age(s) or 1e9) for s in ('left', 'right'))
+                if side not in hs: out['hand_q'][20*i:20*i+20] = self.hand_last[side] if self.hand_last[side] is not None else 0.   # not connected
+                elif pos[side] is not None: out['hand_q'][20*i:20*i+20] = pos[side]
+            out['hand_age'] = tuple(((self.hands.feedback_age(s) or 1e9) if s in hs else 0.) for s in ('left', 'right'))
         with self._est_lock: e = self._estop
         # state/estop is irregular (11-12: 4 messages in 6 s, gaps up to 2.9 s): the latest value counts; none yet, or none for
         # ESTOP_STALE_S = unknown = treated as pressed
@@ -180,7 +201,13 @@ class Robot:
                 if self.a.arm_vel: self.arm[side].set_joint_pos_vel(q, v)
                 else: self.arm[side].set_joint_pos(q)
         if self.hands is not None:
-            for i, side in enumerate(('left', 'right')): self.hands.command(side, hand_q[20*i:20*i+20])
+            for i, side in enumerate(('left', 'right')):
+                q = np.asarray(hand_q[20*i:20*i+20], float); reg = getattr(self, 'regs', {}).get(side); self.hand_last[side] = q.copy()
+                if side not in self.hand_sides: continue
+                if reg is not None:
+                    fb = self.hands.feedback(side)
+                    if fb is not None: q = reg.step(time.monotonic(), q, *fb).compliant
+                self.hands.command(side, q)
 
     def close(self):
         if self.hands is not None:
@@ -343,6 +370,9 @@ def main():
     p.add_argument('--hand-kp', type=float, default=4.0, help='written MIT kp (sim kp 2.0 x 2, as the Wuji reorient deploy; firmware applies ~1.9x)')
     p.add_argument('--hand-kd', type=float, default=.085, help='written MIT kd (sim kv 0.06 x sqrt 2)')
     p.add_argument('--hand-current-limit', type=float, default=1.0, help='A per finger joint while connected (restored on exit)')
+    p.add_argument('--hand-sides', default='left,right', help="hands to connect: 'left,right' or 'left' (the other reports its last command)")
+    p.add_argument('--hand-force-limit', type=float, default=0., help='N per fingertip: HACo compliance on every hand command (wuji_teleop.hand_compliance; '
+                   'uncalibrated N, the SDK\'s 1 N*m/A); 0 = off')
     p.add_argument('--run-arm-speed', type=float, default=3.0, help='rad/s cap per arm joint in RUN (policy cap is 2.5)')
     p.add_argument('--run-hand-speed', type=float, default=6.0, help='rad/s cap per finger joint in RUN (reference peak ~5)')
     p.add_argument('--goto-max-speed', type=float, default=.3); p.add_argument('--goto-max-hand-speed', type=float, default=1.)

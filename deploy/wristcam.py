@@ -147,23 +147,27 @@ class JetsonWristCams:
     present = True
 
     def __init__(self, serial_right, serial_left, host='192.168.50.20', port=47620, zmax=.40, blank_rows=4, rot_right=True):
-        self.serials = (serial_right, serial_left); self.host, self.port = host, port; self.zmax, self.blank_rows, self.rot_right = zmax, blank_rows, rot_right
-        self._raw = {}; self._lock = threading.Lock(); self._stop = False; self.err = None; self.count = {sn: 0 for sn in self.serials}
-        self._cache = {}; self.meta = None; self.res = {}
+        # (12-01) a serial 'none' / '-' = that camera is not connected: its image is zeros (direct students take one camera)
+        none_ = lambda s: None if (s is None or str(s).lower() in ('none', '-', '')) else str(s)
+        self.serials = (none_(serial_right), none_(serial_left)); self.active = [sn for sn in self.serials if sn]
+        assert self.active, 'no wrist camera serial given'
+        self.host, self.port = host, port; self.zmax, self.blank_rows, self.rot_right = zmax, blank_rows, rot_right
+        self._raw = {}; self._lock = threading.Lock(); self._stop = False; self.err = None; self.count = {sn: 0 for sn in self.active}
+        self._cache = {}; self._full = {}; self.meta = None; self.res = {}
 
     def start(self, timeout=5.):
         import json, socket
         self.sock = socket.create_connection((self.host, self.port), timeout=10); self.sock.settimeout(None); self.f = self.sock.makefile('rb')
         self.meta = {c['serial']: c for c in json.loads(self.f.readline())['cameras']}
-        for sn in self.serials:
+        for sn in self.active:
             if sn not in self.meta: raise RuntimeError(f'camera {sn} not in the stream ({list(self.meta)})')
             c = self.meta[sn]; self.res[sn] = Resampler(c['K'], c['size'], rot180=(self.rot_right and sn == self.serials[0]))
         threading.Thread(target=self._loop, daemon=True).start()
         t0 = time.monotonic()
         while time.monotonic()-t0 < timeout:
-            if all(self.count[sn] for sn in self.serials): return
+            if all(self.count[sn] for sn in self.active): return
             time.sleep(.05)
-        raise RuntimeError(f'no frames from both wrist cameras within {timeout} s: {self.count} {self.err or ""}')
+        raise RuntimeError(f'no frames from the wrist cameras {self.active} within {timeout} s: {self.count} {self.err or ""}')
 
     def _read(self):
         import struct
@@ -187,14 +191,18 @@ class JetsonWristCams:
         z = np.frombuffer(zlib.decompress(zb), np.uint16).reshape(h['h'], h['w']).astype(np.float32)*float(h['scale'])
         s = self.res[sn](z); s = np.where((s < ZMIN) | (s > self.zmax), 0., s); mm = np.round(s*1000.).clip(0, 32767).astype(np.int16)
         if self.blank_rows: mm[:self.blank_rows] = 0; mm[-self.blank_rows:] = 0
-        self._cache[sn] = (h['n'], mm); return mm, t
+        self._cache[sn] = (h['n'], mm); self._full[sn] = {'n': h['n'], 't': t, 'z': z, 'K': np.asarray(self.meta[sn]['K'], float), 'hdr': h}; return mm, t
+
+    def full(self, sn):
+        """(12-02, wrist CV) the full-resolution frame behind the last latest() image of camera sn: {n, t (monotonic receive), z (H, W) metres, K}"""
+        return self._full.get(sn)
 
     def latest(self):
         """((2, 72, 96) int16 mm [right, left], monotonic receive time of the OLDER of the two frames) or (None, None) before both arrived"""
         if self.err: raise RuntimeError(f'wrist camera stream: {self.err}')
-        if not all(sn in self._raw for sn in self.serials): return None, None
-        (ir, tr), (il, tl) = self._image(self.serials[0]), self._image(self.serials[1])
-        self.last_times = (tr, tl); return np.stack([ir, il]), min(tr, tl)
+        if not all(sn in self._raw for sn in self.active): return None, None
+        out = [self._image(sn) if sn else (np.zeros((H, W), np.int16), None) for sn in self.serials]
+        self.last_times = tuple(t for _, t in out if t is not None); return np.stack([im for im, _ in out]), min(self.last_times)
 
     def stop(self):
         self._stop = True

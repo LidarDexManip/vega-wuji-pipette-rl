@@ -47,7 +47,7 @@ def pca2(Q):
             'width_m': float(np.percentile(t, 95)-np.percentile(t, 5)), 'ends_xy': [(cxy+lo*ax).tolist(), (cxy+hi*ax).tolist()]}
 
 
-def find_pipette(P, ok, rgb, pl, xlim, ylim, K, T, radius=.012, scale=1., prefer_xy=None):
+def find_pipette(P, ok, rgb, pl, xlim, ylim, K, T, radius=.012, scale=1., prefer_xy=None, strict_depth=False):
     """mask: white / light-grey pixels whose camera ray meets the table inside its outline, not tall (< 12 cm where depth exists), the
     largest elongated connected blob. Two estimates of the same blob:
       ray   - the mask's camera rays intersected with the table plane raised by the pipette radius (needs only the outline + plane)
@@ -58,9 +58,12 @@ def find_pipette(P, ok, rgb, pl, xlim, ylim, K, T, radius=.012, scale=1., prefer
     t = -(a*o[0]+b*o[1]-o[2]+c2)/(a*dr[..., 0]+b*dr[..., 1]-dr[..., 2]); X = o+t[..., None]*dr
     h = np.where(ok, P[..., 2]-(P[..., 0]*a+P[..., 1]*b+c), np.nan)
     col = rgb.astype(int); white = (col.min(-1) > 110) & (np.ptp(col, -1) < 45)
+    if strict_depth: white = (col.min(-1) > 85) & (np.ptp(col, -1) < 70)   # (12-01) the height test separates it from the table: a looser colour test
     inside = (t > 0) & (X[..., 0] > xlim[0]) & (X[..., 0] < xlim[1]) & (X[..., 1] > ylim[0]) & (X[..., 1] < ylim[1])
     m = white & inside & ~(h > .12)
-    it = max(1, round(scale)); lab, n = ndimage.label(ndimage.binary_closing(ndimage.binary_opening(m, iterations=it), iterations=2*it) & inside & ~(h > .12))   # scale = image width / 960
+    if strict_depth: m = m & ok & (h > .005) & (h < .06)   # (12-01) only pixels WITH depth, 0.5-6 cm above the table: a raised hand / camera block with no depth
+                                              # next to the pipette (image overlap) and glare on the table no longer merge into its blob
+    it = max(1, round(scale)); lab, n = ndimage.label(ndimage.binary_closing(ndimage.binary_opening(m, iterations=it), iterations=2*it) & inside & ~(h > .12) & ((ok & (h < .06)) if strict_depth else True))   # scale = image width / 960
     best = None
     for k in range(1, n+1):
         sel = (lab == k) & m

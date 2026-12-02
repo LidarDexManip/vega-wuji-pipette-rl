@@ -1,4 +1,4 @@
-"""p01 pickup (pipette lying on the table -> lifted -> regrasped in the right hand): the start measurement the student needs, from ONE
+"""p01 pickup (pipette lying on the table -> lifted -> regrasped; the right hand, or the physical LEFT hand in the relabelled L4 tasks): the start measurement the student needs, from ONE
 head-camera capture (deploy/hw/head_capture.py) and its camera pose (deploy/zed_calib.py analyse -> CAPTURE_calib/report.json,
 T_wc_corrected: the kinematics' position, the ZED IMU's pitch / roll).
 
@@ -61,7 +61,7 @@ def pixel_to_table(uv_one, K, T, pl, radius=.012, uv=None):
     return X if uv is not None else X[0]
 
 
-def measure(cap, rep, ref, near_xy=None, radius=.012, near_px=None):
+def measure(cap, rep, ref, near_xy=None, radius=.012, near_px=None, strict_depth=False, tip_from_ref=False):
     T = np.array(rep['T_wc_corrected']); H, W = cap['depth'].shape[1:]; K = np.array(json.loads(CALIB[(W, H)].read_text())['K_opencv'])
     rgb = cap['rgb'][0] if cap['rgb'].ndim == 4 else cap['rgb']; rgb = rgb[..., :3]
     if rgb.shape[:2] != (H, W):
@@ -70,7 +70,7 @@ def measure(cap, rep, ref, near_xy=None, radius=.012, near_px=None):
     rgb = white_balance(rgb)
     P, ok, zm = points(cap, K, T); pl, ninl = plane_fit(P[ok], ref['z_table'])
     if near_px is not None: near_xy = pixel_to_table(np.asarray(near_px, float)*W/960., K, T, pl, radius)
-    r, h = find_pipette(P, ok, rgb, pl, ref['xlim'], ref['ylim'], K, T, radius, scale=W/960., prefer_xy=list(near_xy if near_xy is not None else ref['xy']))
+    r, h = find_pipette(P, ok, rgb, pl, ref['xlim'], ref['ylim'], K, T, radius, scale=W/960., prefer_xy=list(near_xy if near_xy is not None else ref['xy']), strict_depth=strict_depth)
     if not r: return None, dict(rgb=rgb, K=K, T=T, pl=pl)
     mask = r['mask']; vv, uu = np.nonzero(mask); R_, o = T[:3, :3], T[:3, 3]
     dr = np.stack([(uu-K[0, 2])/K[0, 0], (vv-K[1, 2])/K[1, 1], np.ones(len(uu))], -1)@R_.T
@@ -99,6 +99,9 @@ def measure(cap, rep, ref, near_xy=None, radius=.012, near_px=None):
     narrow_pos = np.sum(s > .06) < np.sum(s < -.06)
     if run_pos is not None and abs(run_pos-run_neg) > .02: tip_pos = run_pos > run_neg; how = 'continuation past the outline'
     else: tip_pos = narrow_pos; how = 'narrow end of the outline'
+    if tip_from_ref:   # (12-01) the end within 90 deg of the reference tip direction (the trained yaw range is +-20 deg: a flipped pipette was never
+        # trained); for when a raised hand / shadow beyond the button end fools the continuation test
+        tip_pos = bool(ax@np.r_[math.cos(ref['yaw']), math.sin(ref['yaw'])] > 0); how = 'the end toward the reference tip direction (--tip-from-reference)'
     if not tip_pos: ax = -ax; s = -s; lt = -lt; run_pos, run_neg = run_neg, run_pos
     l = (X-cen)@lt
     s_tip, s_end = np.percentile(s, 99.5), np.percentile(s, .5)
@@ -159,15 +162,20 @@ def main():
     p.add_argument('--near-xy', type=float, nargs=2, default=None, help='pick the white blob nearest this (x, y) (default: the reference pipette)')
     p.add_argument('--near-px', type=float, nargs=2, default=None, help='... or nearest this image pixel (u, v) at 960 x 600')
     p.add_argument('--config', default=None, help='student config: the trained ranges from its extras.holder / dr.base_z_mm (default: the v14 ones)')
+    p.add_argument('--strict-depth', action='store_true', help='pipette mask: only pixels with depth 0.5-6 cm above the table (a raised hand next to it in the image, glare)')
+    p.add_argument('--tip-from-reference', action='store_true', help='tip = the end pointing within 90 deg of the reference tip (no flipped placement is trained)')
     a = p.parse_args(); cap = np.load(a.capture); capp = Path(a.capture)
     if a.config:   # (11-20) e.g. v21: stand_xy_mm 60, stand_yaw_deg 20; the table: real - scene = -base_z
-        C_ = json.loads(Path(a.config).read_text()); h_ = C_['extras']['holder']; bz_ = (C_.get('dr') or {}).get('base_z_mm') or [0., 0.]
-        TRAINED.update(dxy_m=float(h_['stand_xy_mm'])*1e-3, dyaw_deg=float(h_['stand_yaw_deg']), dz_table_m=(-float(bz_[1])*1e-3, -float(bz_[0])*1e-3))
+        C_ = json.loads(Path(a.config).read_text()); h_ = C_['extras']['holder']; bz_ = (C_.get('dr') or {}).get('base_z_mm')
+        if bz_: dzr_ = (-float(bz_[1])*1e-3, -float(bz_[0])*1e-3)
+        else:   # (12-01) e.g. the L4 direct students: the table height was never randomised, only measured (table_meas_mm noise): +-2 sigma
+            tm_ = float(h_.get('table_meas_mm') or 0.)*1e-3; dzr_ = (-2*tm_, 2*tm_)
+        TRAINED.update(dxy_m=float(h_['stand_xy_mm'])*1e-3, dyaw_deg=float(h_['stand_yaw_deg']), dz_table_m=dzr_)
         print(f"trained ranges ({Path(a.config).name}): pipette +-{TRAINED['dxy_m']*100:.0f} cm, +-{TRAINED['dyaw_deg']:.0f} deg; table {TRAINED['dz_table_m'][0]*100:+.1f} .. {TRAINED['dz_table_m'][1]*100:+.1f} cm")
     rep_p = Path(a.report) if a.report else capp.with_name(capp.stem+'_calib')/'report.json'; rep = json.loads(rep_p.read_text())
     dq = float(np.abs(np.subtract(rep['capture']['head_q'], cap['head_q'])).max())
     if dq > .003: sys.exit(f'{rep_p}: its capture had the neck {dq*1e3:.1f} mrad from this one (> 3 mrad): calibrate this capture (deploy/zed_calib.py analyse)')
-    ref = reference(Path(a.task)); est, info = measure(cap, rep, ref, a.near_xy, near_px=a.near_px)
+    ref = reference(Path(a.task)); est, info = measure(cap, rep, ref, a.near_xy, near_px=a.near_px, strict_depth=a.strict_depth, tip_from_ref=a.tip_from_reference)
     out = Path(a.out or capp.with_name(capp.stem+'_p01')); out.mkdir(parents=True, exist_ok=True)
     draw(info, ref, est, out/'pipette.png')
     if est is None: sys.exit(f'no pipette found ({info.get("why", "no white elongated blob on the table")}); see {out/"pipette.png"}')
