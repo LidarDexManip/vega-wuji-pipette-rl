@@ -1,0 +1,28 @@
+{
+ "camera": "ZED X Mini, head, GMSL port 0, serial 55808760 (dexsensor journal, 2026-11-10)",
+ "source": "Jetson /usr/local/zed/settings/SN55808760.conf, [LEFT_CAM_SVGA] and [STEREO] (factory calibration; read 2026-11-12)",
+ "resolution": [
+  1920,
+  1200
+ ],
+ "K_opencv": [
+  [
+   735.5854560344982,
+   0.0,
+   945.4800505942287
+  ],
+  [
+   0.0,
+   735.5501308905541,
+   602.0333885272973
+  ],
+  [
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "baseline_m": 0.049779240243396,
+ "depth_stream": "dexsensor sensors/head_camera/depth: NEURAL, rectified left view, float32 m, 0 = invalid, 0.1-8 m, confidence 50",
+ "note": "factory [LEFT_CAM_FHD1200] of /usr/local/zed/settings/SN55808760.conf on the Jetson (read 11-17), for HD1200 tests"
+}
