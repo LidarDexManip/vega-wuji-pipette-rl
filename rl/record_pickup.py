@@ -17,6 +17,8 @@ p.add_argument('--aux-log', action='store_true', help='(11-20) with a depth --st
                'in-hand pipette estimate (6 axis points in the right wrist frame, mean distance) vs the truth, per step')
 p.add_argument('--takeover', type=int, help='(11-20) with --student AND --ckpt TEACHER --student-env: from this reference frame on, each world is '
                'driven by the teacher (does the teacher recover from the student\'s states?)')
+p.add_argument('--depth-ablate', choices=['zero', 'freeze', 'shuffle', 'shuffle_pre', 'shuffle_post'], help='(12-02) depth student: camera ablation as in eval_pickup')
+p.add_argument('--ablate-split', type=int, default=330)
 p.add_argument('--zero-act', nargs='+', default=[], help='(11-20) counterfactual: the policy action of every actuator whose name starts with one of '
                'these prefixes is set to 0 (that joint follows the reference command), e.g. r_middle_finger_')
 a0 = p.parse_args(); C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve(); task = rel(C['task']) if not C['task'].startswith('../../tasks') or (a0.config.parent/C['task']).exists() else (HERE.parent/C['task'][6:]).resolve()
@@ -45,6 +47,18 @@ if a0.student:
         def pol():
             y, ya = stu(env.obs_actor, env.x_depth['obs'], with_aux=True); AUX['pred'] = ya; return y
     else: pol = (lambda: stu(env.obs_actor, env.x_depth['obs'])) if ck.get('depth') else (lambda: stu(env.obs_actor))
+    if a0.depth_ablate and ck.get('depth'):   # (12-02, as eval_pickup) test-time camera ablation; shuffle = world i sees world i-1's stream
+        AB = {'first': None}; perm_ = torch.roll(torch.arange(N, device=env.device), 1)
+        def img_ab():
+            img = env.x_depth['obs']; k_ = env.frame[:, None, None, None]; mode = a0.depth_ablate
+            if AB['first'] is None and float((img != 0).float().mean()) > .05: AB['first'] = img.clone()
+            if mode == 'zero': return torch.zeros_like(img)
+            if mode == 'freeze': return AB['first'] if AB['first'] is not None else img
+            if mode == 'shuffle': return img[perm_]
+            if mode == 'shuffle_pre': return torch.where(k_ < a0.ablate_split, img[perm_], img)
+            if mode == 'shuffle_post': return torch.where(k_ >= a0.ablate_split, img[perm_], img)
+            raise ValueError(mode)
+        pol = lambda: stu(env.obs_actor, img_ab()); print('depth ablation:', a0.depth_ablate, 'split frame', a0.ablate_split, flush=True)
     if ck.get('direct'):   # (11-18) direct student: every world executes its absolute command and its own "go" at the descent gate
         assert getattr(env, 'x_direct', False), 'config must have extras.student.direct'
         mu_, sd_ = ck['cmd_mu'].to(env.device), ck['cmd_sd'].to(env.device); pol_d = pol; env.x_dmask = torch.ones(N, dtype=torch.bool, device=env.device)
@@ -80,6 +94,6 @@ if getattr(env, 'dr_on', False): ext['dr_vec'] = env.dr_vec.cpu().numpy(); ext['
 if getattr(env, 'base_offz', None) is not None: ext['base_z'] = env.base_offz.cpu().numpy()
 if getattr(env, 'x_lag', None) is not None: ext.update(lag_d=env.x_lag['d'].cpu().numpy(), lag_tau=env.x_lag['tau'].cpu().numpy(), lag_alpha=env.x_lag['alpha'].cpu().numpy())
 for nm_, h_ in (getattr(env, 'x_hold', None) or {}).items():
-    for k_ in ('d', 'th', 'dm', 'thm'):
+    for k_ in ('d', 'th', 'dm', 'thm', 'dm0', 'thm0', 'dmr', 'thmr'):   # (12-02) dm0 / thm0 = head-camera (coarse) estimate, dmr / thmr = wrist-camera refine
         if k_ in h_: ext[f'hold_{nm_}_{k_}'] = h_[k_].cpu().numpy()
 np.savez_compressed(a0.out, qpos=np.array(qs), frame=np.array(fr), first_fail=ff, task=str(task), **ext); print('wrote', a0.out, 'first fail frames', ff)

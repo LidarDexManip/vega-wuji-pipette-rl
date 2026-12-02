@@ -29,9 +29,14 @@ p.add_argument('--no-dr', action='store_true'); p.add_argument('--perturb', acti
 p.add_argument('--voc', type=float, help='virtual object controller scale (tracker env; zero-residual checks)')
 p.add_argument('--pen-allow', type=float, help='(11-24) tracker env: penetration allowance fraction of the config\'s tracker.pen_curriculum (1 = full); default none = true contacts');
 p.add_argument('--start-frame', type=int, default=0); p.add_argument('--dump-worlds', type=Path, help='per-world outcome + DR draws (npz)');
+p.add_argument('--depth-ablate', choices=['zero', 'freeze', 'shuffle', 'shuffle_pre', 'shuffle_post'], help='(12-02) depth student, test time: zero = all '
+               'pixels invalid; freeze = the first image forever; shuffle = each world sees another world\'s camera stream; shuffle_pre / shuffle_post = only '
+               'before / after --ablate-split'); p.add_argument('--ablate-split', type=int, default=330)
 p.add_argument('--handoff-frame', type=int, help='(12-02, user: "use a heuristic planner or CV method for that approach rather than letting the '
                'teacher policy learn it") before this reference frame every world runs with ZERO residual, i.e. the reference reach re-anchored to the '
                'measured pipette pose (extras.holder) = a scripted approach planner; the policy acts from this frame on'); p.add_argument('--mount-rand', type=float, nargs=2, metavar=('XYZ_MM', 'RPY_DEG'))
+p.add_argument('--student-env', action='store_true', help='(12-02) with --ckpt TEACHER and a STUDENT config: the teacher (+ --handoff-frame planner) in the '
+               'deployable student env, as distill rolls it out (depth renders: the holder.cv approach, the student\'s camera)')
 a0 = p.parse_args(); t_start = time.time()
 C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve()
 task = (a0.task or rel(C['task'])).resolve()
@@ -44,7 +49,7 @@ r = np.load(task/'reference.npz'); t = r['timestamps']; nfr = len(t); N = a0.n
 kw = dict(dr=dr, extras=ex, reward_scale=C.get('reward_scale', .01))
 for k in ('arm_scale', 'finger_scale', 'group_scale', 'thumb_press_scale', 'plunger_weight'):
     if C.get(k) is not None: kw[k] = C[k]
-if a0.student: kw['obs_mode'] = 'deployable'
+if a0.student or a0.student_env: kw['obs_mode'] = 'deployable'
 if a0.voc is not None:
     import tracker_env as TE; TR = C.get('tracker', {})
     env = TE.BimanualGpuEnv(task, N, seed=123, nconmax=200, njmax=1600, naconmax_per_world=400, terminate=False, auto_reset=False,
@@ -55,7 +60,9 @@ else:
     assert a0.pen_allow is None, '--pen-allow needs --voc (tracker env)'
     env = E.BimanualGpuEnv(task, N, seed=123, nconmax=200, njmax=1600, naconmax_per_world=400, terminate=False, auto_reset=False, **kw)
 policy = None
-if a0.ckpt:
+if a0.ckpt and a0.student_env:   # (12-02) the teacher reads env.obs (privileged) through distill's TeacherView, as in distill / record_pickup
+    import distill as D; policy = D.load_teacher(env, rel(C['teacher_config']), a0.ckpt)
+elif a0.ckpt:
     a = SimpleNamespace(steps_per_env=C.get('steps_per_env', 24), lr=3e-4, init_std=C.get('init_std', .1), no_value_clip=True, deployable=False)
     venv, runner = GT.make_runner(env, a, None); runner.load(str(a0.ckpt), map_location=env.device); pol = runner.get_inference_policy(device=env.device)
     policy = lambda: pol(env.get_observations())
@@ -69,6 +76,19 @@ if a0.student:
     stu.load_state_dict(ck['student']); stu.eval()
     assert ck['nin'] == env.obs_actor.shape[1], (ck['nin'], env.obs_actor.shape)
     policy = (lambda: stu(env.obs_actor, env.x_depth['obs'])) if ck.get('depth') else (lambda: stu(env.obs_actor))
+    if a0.depth_ablate and ck.get('depth'):   # (12-02, user: "how much does the vision (depth camera) play a role in student policy") test-time ablation
+        AB = {'first': None}; perm_ = torch.roll(torch.arange(N, device=env.device), 1)   # shuffle = world i sees world i-1's camera stream
+        def img_ab():
+            img = env.x_depth['obs']; k_ = env.frame[:, None, None, None]; mode = a0.depth_ablate
+            if AB['first'] is None and float((img != 0).float().mean()) > .05: AB['first'] = img.clone()   # the first real render (the start view)
+            if mode == 'zero': return torch.zeros_like(img)
+            if mode == 'freeze': return AB['first'] if AB['first'] is not None else img
+            if mode == 'shuffle': return img[perm_]
+            if mode == 'shuffle_pre': return torch.where(k_ < a0.ablate_split, img[perm_], img)
+            if mode == 'shuffle_post': return torch.where(k_ >= a0.ablate_split, img[perm_], img)
+            raise ValueError(mode)
+        policy = lambda: stu(env.obs_actor, img_ab())
+        print('depth ablation:', a0.depth_ablate, 'split frame', a0.ablate_split, flush=True)
     if ck.get('direct'):   # (12-02, as record_pickup) direct student: every world executes its ABSOLUTE command (env.x_dcmd), no reference / re-anchoring
         assert getattr(env, 'x_direct', False), 'config must have extras.student.direct'
         mu_, sd_ = ck['cmd_mu'].to(env.device), ck['cmd_sd'].to(env.device); pol_d = policy; env.x_dmask = torch.ones(N, dtype=torch.bool, device=env.device)

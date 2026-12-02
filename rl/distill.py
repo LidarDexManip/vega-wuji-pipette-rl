@@ -137,7 +137,7 @@ def main():
     # (11-20, user: "not absolute, do relative student training") residual student with its own "go" (extras.student.residual_go): outputs the
     # residual in the teacher's action units; its worlds (env.x_smask) run without the privileged servo / gate truth; label = vega_extras.residual_label
     RGO = (not DIRECT) and bool((C['extras'].get('student') or {}).get('residual_go')); NEWP = DIRECT or RGO; nout = nu+(1 if NEWP else 0)
-    if DX is None: stu = Student(nin, nout, C['hidden']).to(dev)
+    if DX is None: stu = Student(nin, nout, C['hidden']).to(dev); naux = 0; aux_w = 0.   # (12-02) defined for the direct no-depth path too
     else:
         aux_w = float(DX['cfg'].get('aux_inhand', 0.)); naux = 36 if aux_w > 0 else 0
         stu = StudentCNN(nin, nout, C['hidden'], (DX['H'], DX['W']), aux=naux, cams=DX['cfg'].get('net_cams', (0, 1))).to(dev)
@@ -148,7 +148,7 @@ def main():
             if k_.startswith(tuple(C.get('warm_prefixes', ['enc.', 'proj.', 'aux.']))) and k_ in sd_ and sd_[k_].shape == v_.shape: sd_[k_].copy_(v_); got.append(k_)
         stu.load_state_dict(sd_); print('warm start from', C['warm_from'], got, flush=True)
     if NEWP:
-        assert DX is not None, 'direct / residual-go student: wrist depth expected'
+        # (12-02) a direct student without depth is allowed (vision ablation, user: "how much does the vision play a role"): MLP on the vector only
         if DIRECT: dmu, dsd = env.x_dmu, env.x_dsd; w_act = (dsd/env.scale)**2   # loss in residual units (same weighting as the residual student)
         else: w_act = torch.ones(nu, device=dev)   # residual-go: the outputs ARE residual units
         for pre_, mul_ in (C.get('act_w_mult') or {}).items():   # (11-18 f) e.g. {"L_arm": 0.16}: the idle left arm (scale 0.04) took 27-83 % of the loss
@@ -249,8 +249,9 @@ def main():
                 if NEWP:   # weighted MSE on the normalised absolute command (= residual units) / the residual + BCE of "go" at the descent gate
                     sub = idx[:max(1, int(len(idx)*smooth_frac))] if smooth_w > 0 else idx[:0]   # (11-18 f) a fraction of the minibatch (memory: the pair doubles the CNN batch)
                     pv = sub[bpv[sub]]; pp = (pv-N) % B; n0 = len(idx)   # one forward for both (DDP)
-                    xi, ii = (torch.cat([bx[idx], bx[pp]]), torch.cat([bimg[idx], bimg[pp]])) if len(pv) else (bx[idx], bimg[idx])
-                    y, ya = model(xi, ii, with_aux=True) if naux else (model(xi, ii), None)
+                    xi = torch.cat([bx[idx], bx[pp]]) if len(pv) else bx[idx]
+                    ii = (torch.cat([bimg[idx], bimg[pp]]) if len(pv) else bimg[idx]) if DX is not None else None   # (12-02) no depth: vector only
+                    y, ya = model(xi, ii, with_aux=True) if naux else ((model(xi, ii) if ii is not None else model(xi)), None)
                     if len(pv):
                         yp = y[n0:]; y = y[:n0]; ya = ya[:n0] if ya is not None else None; yc = y[:len(sub)][bpv[sub]]
                         ls_ = (w_act*((yc[:, :nu]-yp[:, :nu])-(by[pv]-by[pp]))**2).mean(); smooth_losses.append(float(ls_))
