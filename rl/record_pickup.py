@@ -1,6 +1,6 @@
 """record qpos of a few worlds of a pickup rollout (teacher / student / zero residual) for offline rendering (11-14)
   cd rl; python -I record_pickup.py CONFIG --ckpt CKPT [--n 4] --out OUT.npz [--perturb] [--voc V]"""
-import argparse, json, sys
+import argparse, json, math, sys
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np, torch
@@ -72,7 +72,8 @@ dev = env.device; env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), fr
 if env.obs_mode == 'deployable': env._observe_deployable()
 nfr = env.nframes; qs = [env.qpos.cpu().numpy().copy()]; fr = [env.frame.cpu().numpy().copy()]; ff = np.full(N, -1); aux_err = []
 vs = [env.qvel.cpu().numpy().copy()]; cs = [env.ctrl.cpu().numpy().copy()]
-G_ = (C['extras'].get('event_gate') or {}); n_steps = (nfr-1)//env.frame_step+int(round(float(G_.get('cap_s', 0.))/.02))*len(G_.get('events', []))   # (11-18) gate holds
+_hs = (getattr(env, 'x_hold', None) or {}).get('stand'); _hs = getattr(env, 'x_cvest', None) or _hs; est = [(_hs['dm'].cpu().numpy().copy(), _hs['thm'].cpu().numpy().copy())] if _hs is not None else None   # (12-02) live CV / stand estimate per step
+G_ = (C['extras'].get('event_gate') or {}); n_steps = (nfr-1)//env.frame_step+int(round(float(G_.get('cap_s', 0.))/.02))*len(G_.get('events', []))+(int(math.ceil(max(0, env.x_wcv['wk'])*(1./env.x_wcv['wrate']-1.)/env.frame_step))+2 if getattr(env, 'x_wcv', None) is not None and env.x_wcv.get('wk') is not None else 0)   # (11-18) gate holds
 for i in range(n_steps):
     if bool((env.frame >= nfr-1).all()): break
     with torch.inference_mode():
@@ -86,8 +87,10 @@ for i in range(n_steps):
         _, _, _, ex = env.step(act)
     f = (ex['reasons'] > 0).any(1).cpu().numpy(); k = env.frame.cpu().numpy(); ff = np.where((ff < 0) & f, k, ff)
     qs.append(env.qpos.cpu().numpy().copy()); fr.append(k.copy())
+    if est is not None: est.append((_hs['dm'].cpu().numpy().copy(), _hs['thm'].cpu().numpy().copy()))
     if a0.full: vs.append(env.qvel.cpu().numpy().copy()); cs.append(env.ctrl.cpu().numpy().copy())
 ext = dict(qvel=np.array(vs), ctrl=np.array(cs)) if a0.full else {}
+if est is not None: ext['stand_dm_t'] = np.array([e[0] for e in est]); ext['stand_thm_t'] = np.array([e[1] for e in est])   # (12-02) at the state of qpos[i]
 if aux_err: ext["aux_err_mm"] = np.array(aux_err)   # (11-20) aux_err_mm[i] is at the state of qpos[i] (frame[i])
 # (11-17) per-world conditions of this recording (one reset at the start): DR vector, robot base height, arm lag, holder placement and its measured value
 if getattr(env, 'dr_on', False): ext['dr_vec'] = env.dr_vec.cpu().numpy(); ext['pipette_diameter'] = env.x_pdiam.cpu().numpy()   # (11-20) diameter factor per world

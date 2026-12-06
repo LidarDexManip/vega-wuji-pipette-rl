@@ -232,6 +232,27 @@ def begin_step(env, rapp, base):
     env.x_rprev = env.x_rlast; env.x_rlast = rapp; env.x_base = base
 
 
+def _arm_cap(env):
+    """(12-02, user: "during the approach phase, the wrist joint should be limited under 1 rad/s") arm speed cap, rad/s: the scalar speed_cap, or with
+    extras.wrist_speed_cap {rad_s, joints (default R_arm_j5-j7 = the active arm's forearm roll + wrist pitch / yaw), to_s (default 3.3 = the planner
+    handoff)} a per-world (N, n_arm) tensor with the listed joints at rad_s while the episode frame < to_s. The same limiter for teacher- and
+    student-driven worlds; deployable: the arm streamer applies it."""
+    X = env.xcfg; wc = X.get('wrist_speed_cap')
+    if not wc: return float(X['speed_cap'])
+    W = getattr(env, 'x_wcap', None)
+    if W is None:
+        ia = env.x_arm.tolist(); names = wc.get('joints', ['R_arm_j5', 'R_arm_j6', 'R_arm_j7'])
+        W = env.x_wcap = {'pos': torch.as_tensor([ia.index(env.action_names.index(n)) for n in names], device=env.device), 'k': int(round(float(wc.get('to_s', 3.3))/.01))}
+        print('wrist speed cap: %s at %.2f rad/s before %.2f s (other arm joints %.2f rad/s)' % (names, float(wc['rad_s']), W['k']*.01, float(X['speed_cap'])), flush=True)
+    cap = torch.full((env.num_envs, len(env.x_arm)), float(X['speed_cap']), device=env.device)
+    cap[:, W['pos']] = torch.where((env.frame < W['k'])[:, None], torch.full_like(cap[:, W['pos']], float(wc['rad_s'])), cap[:, W['pos']])
+    return cap
+
+
+def _clampv(x, c):
+    return x.clamp(-c, c) if not torch.is_tensor(c) else torch.maximum(torch.minimum(x, c), -c)
+
+
 def arm_command(env, cmd):
     """Real-robot arm path (11-05): targets >= margin inside every arm joint limit, change <= speed_cap per second.
     cmd_hz None: updated every physics step. cmd_hz (e.g. 100): the real streamer -- target held for 1/cmd_hz s; the 50 Hz residual is
@@ -250,10 +271,10 @@ def arm_command(env, cmd):
         prev = torch.where(fresh[:, None], cmd[:, fm], prev); cf = prev+(cmd[:, fm]-prev).clamp(-lim, lim); env.x_prev_fing = cf
         cmd = cmd.clone(); cmd[:, fm] = cf
     if not X['real_cmd']: return cmd
-    ia = env.x_arm; hz = X.get('cmd_hz')
+    ia = env.x_arm; hz = X.get('cmd_hz'); cap = _arm_cap(env)
     if not hz:
-        ca = cmd[:, ia].clamp(env.x_alo, env.x_ahi); lim = X['speed_cap']*env.dt
-        ca = env.x_prev_arm+(ca-env.x_prev_arm).clamp(-lim, lim); env.x_prev_arm = ca
+        ca = cmd[:, ia].clamp(env.x_alo, env.x_ahi); lim = cap*env.dt
+        ca = env.x_prev_arm+_clampv(ca-env.x_prev_arm, lim); env.x_prev_arm = ca
         cmd = cmd.clone(); cmd[:, ia] = ca; return cmd
     hold = max(1, int(round(1./(hz*env.dt)))); s = env.x_sub
     if s % hold == 0:
@@ -262,9 +283,9 @@ def arm_command(env, cmd):
         # the demo command already carries its own feedforward (stage: ctrl = q + kv/kp qdot + tau_ff/kp), so sampling it at the tick IS the
         # streamed (q, qdot, tau) command; only the residual gets the velocity feedforward (its 50 Hz slope)
         v = dr/(env.substeps*env.dt)
-        q = q.clamp(env.x_alo, env.x_ahi); lim = X['speed_cap']*hold*env.dt
-        q = env.x_prev_arm+(q-env.x_prev_arm).clamp(-lim, lim); env.x_prev_arm = q; env.x_tickq = q
-        v = v.clamp(-X['speed_cap'], X['speed_cap'])
+        q = q.clamp(env.x_alo, env.x_ahi); lim = cap*hold*env.dt
+        q = env.x_prev_arm+_clampv(q-env.x_prev_arm, lim); env.x_prev_arm = q; env.x_tickq = q
+        v = _clampv(v, cap)
         if getattr(env, 'x_dmask', None) is not None: v = torch.where(env.x_dmask[:, None], torch.zeros_like(v), v)   # (11-18) direct student
         env.x_tick = q+env.x_ffr*v if X['vel_ff'] else q
         # (11-06 round 3) the sim actuator is position-only, so the velocity feed-forward lands in the position target: clamp AFTER adding it,
@@ -768,6 +789,26 @@ def _rz(th):
     c, s = torch.cos(th), torch.sin(th); R = torch.zeros(th.shape[0], 3, 3, device=th.device); R[:, 0, 0] = c; R[:, 0, 1] = -s; R[:, 1, 0] = s; R[:, 1, 1] = c; R[:, 2, 2] = 1; return R
 
 
+def _rlog(R):
+    """(12-02) batched rotation matrices (N, 3, 3) -> rotation vectors (N, 3)"""
+    c = ((R.diagonal(dim1=-2, dim2=-1).sum(-1)-1)/2).clamp(-1+1e-7, 1-1e-7); th = torch.arccos(c)
+    v = torch.stack([R[:, 2, 1]-R[:, 1, 2], R[:, 0, 2]-R[:, 2, 0], R[:, 1, 0]-R[:, 0, 1]], -1)
+    return v*torch.where(th > 1e-4, th/(2*torch.sin(th)).clamp(min=1e-9), torch.full_like(th, .5))[:, None]
+
+
+def _rexp(v):
+    """(12-02) rotation vectors (N, 3) -> rotation matrices"""
+    return _rodrigues(v, v.norm(dim=1))
+
+
+def _rodrigues(axis, ang):
+    """(12-02) batched rotation matrices (N, 3, 3) about axis (N, 3) (normalised here) by ang (N,) rad, right-hand rule"""
+    a = axis/axis.norm(dim=1, keepdim=True).clamp(min=1e-9); K = torch.zeros(a.shape[0], 3, 3, device=a.device)
+    K[:, 0, 1], K[:, 0, 2], K[:, 1, 0], K[:, 1, 2], K[:, 2, 0], K[:, 2, 1] = -a[:, 2], a[:, 1], a[:, 2], -a[:, 0], -a[:, 1], a[:, 0]
+    s, c = torch.sin(ang)[:, None, None], torch.cos(ang)[:, None, None]
+    return torch.eye(3, device=a.device)[None]+s*K+(1-c)*(K@K)
+
+
 def _H(w, d, th, c):
     """Weighted holder transform (N, 4, 4): rotate by w*th about the vertical through c, then translate by w*d."""
     N = w.shape[0]; R = _rz(w*th); T = torch.zeros(N, 4, 4, device=w.device); T[:, :3, :3] = R
@@ -928,7 +969,7 @@ def holder_init(env):
     env.x_carrier_q = torch.as_tensor([int(m.jnt_qposadr[m.joint(j).id]) for j in ('pc_x', 'pc_y', 'pc_z', 'pc_rx', 'pc_ry', 'pc_rz')], device=dev)
     env.x_carrier_b = m.body('plunger_carrier').id
     env.x_hdelta = torch.zeros(env.num_envs, env.nu, device=dev)
-    planner_init(env)
+    planner_init(env); wcv_init(env)
     env.g0 = {k: env.mf[k][0].clone() for k in ('geom_pos', 'geom_quat')}
     env.x_wg = torch.as_tensor([i for i in range(m.ngeom) if m.geom_bodyid[i] == 0], dtype=torch.long, device=dev)   # (11-17 b) the static table + furniture
 
@@ -1065,12 +1106,12 @@ def ref_o(env, s, k):
     return holder_T(env, 'stand' if s == 'right' else 'rack', k)@T
 
 
-def _arm_delta(env, q_seed, Hs):
-    """IK correction of both arms: target = H . FK(q_seed); returns Δq (N, nu) on the arm columns."""
+def _arm_delta(env, q_seed, Hs, iters=None):
+    """IK correction of both arms: target = H . FK(q_seed); returns Δq (N, nu) on the arm columns. iters: {side: n} (default 4)."""
     out = torch.zeros(q_seed.shape[0], env.nu, device=env.device)
     for side, name in (('R', 'stand'), ('L', 'rack')):
         cols = env.x_arm_side[side]; qs = q_seed[:, cols]; T = env.x_ik.fk(side, qs); Tt = Hs[name]@T
-        q, _, _ = env.x_ik.solve(side, Tt, qs, qs, iters=4, margin=0.); out[:, cols] = q-qs
+        q, _, _ = env.x_ik.solve(side, Tt, qs, qs, iters=(iters or {}).get(side, 4), margin=0.); out[:, cols] = q-qs
     return out
 
 
@@ -1120,9 +1161,192 @@ def planner_init(env):
         env.x_plan['ap'] = {'cols': torch.as_tensor(cols, device=dev), 'dq': torch.as_tensor(dq, dtype=torch.float32, device=dev), 'w': w}
         print('planner aperture: +%.0f mm thumb-index gap (reference %.0f mm at %.2f s), dq %s, ramp %s s, close %s s' % (
             float(ap['gap_mm']), g0*1e3, kq*.01, dict(zip([j[2:] for j in J], np.round(dq, 3).tolist())), [r0, r1], [c0, c1]), flush=True)
+    ro = pc.get('approach_rot')
+    if ro:   # (12-02, user: "a better approaching angle is to have the camera pointing toward the table"; picked option B of the wrist-camera
+        # view search, scratchpad left/tilt): during the approach the right (relabelled: physical left) hand is rotated about a point fixed in
+        # the hand (the reference thumb-index midpoint at pivot_s, in the wrist frame) by, in this order, roll_deg about the finger axis (-z of
+        # the wrist), the fingers lowered to pitch_deg below horizontal (never raised; about the horizontal axis across the fingers) and
+        # heading_deg about the vertical (+ = counter-clockwise seen from above), all in the world frame of the reference command's wrist pose
+        # (FK of cmd_sim), ramped in over in_s and back out over out_s (ends before the handoff: the RL teacher takes over from the reference
+        # pose). Arm: IK of the R arm to H_meas . Trans(standoff) . D_k . FK(q_ref) (planner_step); the reset starts on the rotated pose too.
+        import mujoco
+        m = env.mjm; dk = mujoco.MjData(m); kp = fk(ro.get('pivot_s', 2.0)); dk.qpos[:] = env.qpos_ref[kp].cpu().numpy(); mujoco.mj_kinematics(m, dk)
+        wb = m.body('right_wrist').id; Rw0 = dk.xmat[wb].reshape(3, 3)
+        mid = .5*(dk.site_xpos[m.site('right_thumb_tip').id]+dk.site_xpos[m.site('right_index_tip').id])
+        pl = torch.as_tensor(Rw0.T@(mid-dk.xpos[wb]), dtype=torch.float32, device=dev)
+        rows = (torch.arange(nf, device=dev)*env.per_frame).clamp(max=len(env.cmd_sim)-1)
+        Tc = env.x_ik.fk('R', env.cmd_sim[rows][:, env.x_arm_side['R']].float())
+        a0, a1 = ro.get('in_s', [0.2, 1.0]); b0, b1 = ro['out_s']; assert b1 <= hk*.01+1e-6, 'approach_rot must end before the handoff'
+        w = torch.minimum(((tt-a0)/max(1e-6, a1-a0)).clamp(0, 1), ((b1-tt)/max(1e-6, b1-b0)).clamp(0, 1))
+        fdir = -Tc[:, :3, 2]; zax = torch.zeros_like(fdir); zax[:, 2] = 1.; hax = torch.cross(fdir, zax, dim=1)   # about +hax the fingers rise
+        dp = (math.radians(float(ro.get('pitch_deg', 0.)))-torch.asin((-fdir[:, 2]).clamp(-1, 1))).clamp(min=0)
+        A = _rodrigues(zax, w*math.radians(float(ro.get('heading_deg', 0.))))@_rodrigues(hax, -w*dp)@_rodrigues(fdir, w*math.radians(float(ro.get('roll_deg', 0.))))
+        piv = Tc[:, :3, 3]+(Tc[:, :3, :3]@pl[:, None])[..., 0]
+        D = torch.eye(4, device=dev).repeat(nf, 1, 1); D[:, :3, :3] = A; D[:, :3, 3] = piv-(A@piv[..., None])[..., 0]
+        env.x_plan['rot'] = {'D': D, 'w': w, 'iters': int(ro.get('ik_iters', 15))}
+        km = int(torch.argmax(w)); ang = math.degrees(math.acos(max(-1., min(1., (float(A[km].trace())-1)/2))))
+        print('planner approach_rot: heading %+.0f, fingers down to %.0f, roll %+.0f deg about the hand point %s mm (wrist frame), in %s s, out %s s; '
+              'total rotation %.0f deg at %.2f s' % (float(ro.get('heading_deg', 0.)), float(ro.get('pitch_deg', 0.)), float(ro.get('roll_deg', 0.)),
+                                                     np.round(pl.cpu().numpy()*1e3, 0).tolist(), [a0, a1], [b0, b1], ang, km*.01), flush=True)
+    wc = env.xcfg.get('wrist_speed_cap')
+    if wc and wc.get('retime', True):   # (12-02) the 1 rad/s wrist cap made the executed wrist lag the plan by 0.3-0.37 rad at 2.0-2.4 s (the
+        # demo's fast pronation into the grasp, plan up to 3.5-6 rad/s) with the fingers a few cm from the pipette: expert 87 -> 34 % held. Retime:
+        # the nominal planned wrist trajectory (reference command, + approach_rot by IK, nominal holder) rate-limited BACKWARD from the handoff at
+        # plan_rad_s (default 0.9 x rad_s) -- moves start earlier and arrive on time; its difference to the nominal plan is added to the wrist
+        # joints of every world's planned command (planner_step; the reset starts on it too)
+        names = wc.get('joints', ['R_arm_j5', 'R_arm_j6', 'R_arm_j7']); assert all(n.startswith('R_arm') for n in names), names
+        ac = [env.action_names.index(n) for n in names]; rc = env.x_arm_side['R'].tolist(); pos = [rc.index(c) for c in ac]
+        rows = (torch.arange(hk+1, device=dev)*env.per_frame).clamp(max=len(env.cmd_sim)-1); qs = env.cmd_sim[rows][:, env.x_arm_side['R']].float()
+        if env.x_plan.get('rot') is not None: qs, _, _ = env.x_ik.solve('R', env.x_plan['rot']['D'][:hk+1]@env.x_ik.fk('R', qs), qs, qs, iters=env.x_plan['rot']['iters'], margin=0.)
+        w = qs[:, pos].cpu().numpy().astype(np.float64); vb = float(wc.get('plan_rad_s', .9*float(wc['rad_s'])))*.01; wb = w.copy()
+        for kk in range(hk-1, -1, -1): wb[kk] = wb[kk+1]+np.clip(w[kk]-wb[kk+1], -vb, vb)
+        dw = torch.zeros(nf, len(ac), device=dev); dw[:hk+1] = torch.as_tensor(wb-w, dtype=torch.float32, device=dev)
+        env.x_plan['rt'] = {'cols': torch.as_tensor(ac, device=dev), 'dw': dw}; dmax = np.abs(wb-w).max(1); on = np.flatnonzero(dmax > .02)
+        print('planner wrist retime: %s backward-limited at %.2f rad/s (nominal plan peak %.1f rad/s); leads the plan over %s s, max %.2f rad' % (
+            names, vb/.01, float(np.abs(np.diff(w, axis=0)).max()/.01), np.round(on[[0, -1]]*.01, 2).tolist() if len(on) else '-', float(dmax.max())), flush=True)
     print('planner: handoff %.2f s | fingers %s | standoff %.0f mm along %s (in %s s, approach %s s)' % (
         hk*.01, ('open pose of %.2f s held' % (ok*.01)) if ok is not None else 'reference', d*1e3, np.round(n.cpu().numpy(), 2).tolist(),
         pc.get('standoff_in_s', [1., 2.]) if d > 0 else '-', pc.get('approach_s') if d > 0 else '-'), flush=True)
+
+
+def wcv_init(env):
+    """(12-02, user: "let the arm and hand start at this position (wrist position could be changed, but roll and pitch should be fixed), with the
+    yaw of wrist varied, put the pipette between thumb and index (1-2 cm randomization), totally abandon the head camera initial detection, and
+    totally rely on the wrist camera to approach and grasp"). extras.wcv = {joints {sim joint name: rad} (the real-robot start pose, physical
+    names mapped: left_arm_jN -> R_arm_jN, left_<finger> -> r_<finger>), cmd_joints (the commanded values, default = joints), start_s (the
+    reference time these episodes start at: the CSV hand orientation = the reference's at 2.3-2.5 s), height_mm (thumb-index midpoint above the
+    pipette grasp point; default = the CSV pose's), height_rand_mm, xy_mm (disc radius of the hand offset), yaw_deg (+- wrist yaw about the
+    vertical through the grasp point), blend_s [b0, b1] (the start offset decays to 0 over it, cosine)}. Episodes starting at start_s begin with
+    the right (physical left) arm at the start pose by IK over the TRUE pipette (+ the random offset), fingers at the CSV values, and the robot's
+    pipette estimate = "exactly under the gap" (the nominal hand-relative place; no head camera): the CV corrects it from the first image.
+    The planner label = the reference re-anchored with the live estimate + the decaying joint-space start offset (planner_step)."""
+    Wc = env.xcfg.get('wcv'); env.x_wcv = None
+    if not Wc: return
+    import mujoco
+    assert getattr(env, 'x_plan', None) is not None, 'wcv needs extras.planner (handoff)'
+    m = env.mjm; dev = env.device; d = mujoco.MjData(m); N = env.num_envs; fk_ = lambda s: int(round(float(s)/.01))
+    ks = fk_(Wc.get('start_s', 2.4)); hk = env.x_plan['hk']; J = Wc['joints']; JC = Wc.get('cmd_joints') or J
+    th, ix, wb, ob = m.site('right_thumb_tip').id, m.site('right_index_tip').id, m.body('right_wrist').id, m.body('right_object').id
+    d.qpos[:] = env.qpos_ref[hk].cpu().numpy(); mujoco.mj_kinematics(m, d)   # grasp point: the pipette-axis point nearest the thumb-index midpoint at the handoff
+    mid = .5*(d.site_xpos[th]+d.site_xpos[ix]); Ro = d.xmat[ob].reshape(3, 3); po = d.xpos[ob]; ax = Ro[:, 2]; gl = Ro.T@(po+ax*((mid-po)@ax)-po)
+    qs = env.qpos_ref[ks].cpu().numpy().copy()
+    for n_, v in J.items(): qs[m.jnt_qposadr[m.joint(n_).id]] = float(v)
+    d.qpos[:] = qs; mujoco.mj_kinematics(m, d); Rw = d.xmat[wb].reshape(3, 3).copy(); pw = d.xpos[wb].copy(); mid = .5*(d.site_xpos[th]+d.site_xpos[ix])
+    gp = d.xpos[ob]+d.xmat[ob].reshape(3, 3)@gl; h0 = float(Wc['height_mm'])*1e-3 if Wc.get('height_mm') is not None else float(mid[2]-gp[2])
+    W0 = np.eye(4); W0[:3, :3] = Rw; W0[:3, 3] = pw+(gp+np.array([0., 0., h0])-mid)
+    fing = [n_ for n_ in J if n_.startswith('r_')]; arm = ['R_arm_j%d' % i for i in range(1, 8)]
+    tf = lambda x_: torch.as_tensor(np.asarray(x_), dtype=torch.float32, device=dev)
+    b0, b1 = Wc.get('blend_s', [ks*.01, 3.0]); tt = torch.arange(env.nframes, device=dev, dtype=torch.float32)*.01
+    u = ((tt-b0)/max(1e-6, b1-b0)).clamp(0, 1); sched = .5*(1+torch.cos(math.pi*u))
+    env.x_wcv = dict(ks=ks, W0=tf(W0), gp=tf(gp), h0=h0, xy=float(Wc.get('xy_mm', 15.))*1e-3, yaw=math.radians(float(Wc.get('yaw_deg', 15.))),
+                     hr=float(Wc.get('height_rand_mm', 10.))*1e-3, sched=sched,
+                     qa_arm=torch.as_tensor([m.jnt_qposadr[m.joint(n_).id] for n_ in arm], device=dev), arm0=tf([float(J[n_]) for n_ in arm]),
+                     qa_f=torch.as_tensor([m.jnt_qposadr[m.joint(n_).id] for n_ in fing], device=dev), f0=tf([float(J[n_]) for n_ in fing]),
+                     ac_f=torch.as_tensor([env.action_names.index(n_) for n_ in fing], device=dev), fc0=tf([float(JC.get(n_, J[n_])) for n_ in fing]),
+                     on=torch.zeros(N, dtype=torch.bool, device=dev), off=torch.zeros(N, env.nu, device=dev),
+                     pert=torch.zeros(N, 4, device=dev))
+    wp_ = Wc.get('warp')   # (12-02) {until_s, rate}: the reference clock runs at rate from start_s to until_s (the first yaw-offset worlds pushed the pipette:
+    # the CV-driven yaw correction + the reference's own wrist turn exceeded the 1 rad/s cap while the hand was already descending)
+    if wp_: env.x_wcv['wk'] = fk_(wp_['until_s']); env.x_wcv['wrate'] = float(wp_.get('rate', .5))
+    hc_ = Wc.get('heuristic')   # (12-02, user: "this is bad, actually just use a heuristic planner to reach the grip position (slow and stable), and let
+    # the student learn that"): from the start pose, minimum-jerk in the wrist's task space (command space: FK of the arm command): ALIGN at the
+    # start height to above the grip pose (xy + yaw + the orientation change) over align_s, DESCEND straight down to it over descend_s, SETTLE
+    # (hold) for settle_s; the fingers go from the start pre-shape to the reference's at the handoff during the descent. The grip pose = the
+    # reference command's wrist at the handoff, re-anchored with the LIVE CV estimate (so the hand follows the estimate as it converges). Arm
+    # IK each step seeded with the previous solution, null space toward the reference's handoff arm configuration (no joint jump at the
+    # handoff to the RL teacher). Durations are real time; frames per second = 100 x warp.rate (the clock should reach the handoff at the end).
+    if hc_:
+        fps_ = 100.*(env.x_wcv['wrate'] if 'wrate' in env.x_wcv else 1.)
+        dir_ = hc_.get('mode') == 'direct'; NM = float(hc_.get('move_s', 3.8))*fps_
+        NA, NB, NI, NC = [float(hc_.get(k_, v_))*fps_ for k_, v_ in (('align_s', 1.), ('descend_s', 1.6), ('insert_s', 0.), ('settle_s', .4))]
+        if dir_: NA, NB, NI = NM, 0., 0.
+        tk = fk_(hc_.get('target_s', hk*.01))   # (12-02) the heuristic ends at the reference's pose at target_s (re-anchored); the reference itself plays target_s -> handoff
+        if abs(ks+NA+NB+NI+NC-tk) > 1.5: print('WARNING wcv heuristic: start %d + phases %.0f frames != target %d' % (ks, NA+NB+NI+NC, tk), flush=True)
+        cH = env.cmd_sim[min(tk*env.per_frame, len(env.cmd_sim)-1)].float().clone(); rc_ = env.x_arm_side['R']; A_ = env.x_plan.get('ap')
+        if A_ is not None: cH[A_['cols']] += A_['w'][tk]*A_['dq']   # the planner aperture at target_s (the label continues from it)
+        # (12-02) insert: the last part along the reference's own final approach direction (wrist from insert_dir_s to the handoff, command space):
+        # descend to a standoff point standoff_mm back along it, then straight in (a vertical descent landed the fingers ON the pipette: 55 % held)
+        ta_ = fk_(hc_.get('insert_dir_s', 2.9)); c0_ = env.cmd_sim[min(ta_*env.per_frame, len(env.cmd_sim)-1)].float()
+        n0 = env.x_ik.fk('R', c0_[rc_][None])[0][:3, 3]-env.x_ik.fk('R', cH[rc_][None])[0][:3, 3]+1e-9; n0 = n0/n0.norm().clamp(min=1e-6)
+        gs_ = hc_.get('grasp_s'); gf_ = hc_.get('grasp_fingers')
+        fG = torch.as_tensor([float(gf_[n_]) for n_ in [env.action_names[i] for i in env.x_wcv['ac_f'].tolist()]], dtype=torch.float32, device=dev) if (gs_ and gf_) else None
+        env.x_wcv['heur'] = dict(gk=(fk_(gs_) if (gs_ and gf_) else tk), fG=fG, direct=dir_, NM=NM, fc_from=float(hc_.get('finger_close_from', .7)), tk=tk, NA=NA, NB=NB, NI=NI, NC=NC, qnom=cH[rc_].clone(), Tg=env.x_ik.fk('R', cH[rc_][None])[0], fH=cH[env.x_wcv['ac_f']].clone(), iters=int(hc_.get('ik_iters', 10)),
+                                 nsr=float(hc_.get('null_rate', .1)), n0=n0, so=float(hc_.get('standoff_mm', 0.))*1e-3)
+        print('wcv heuristic: target %.2f s | insert direction (reference %.2f-%.2f s, world, nominal) %s, standoff %.0f mm' % (tk*.01, ta_*.01, tk*.01, np.round(n0.cpu().numpy(), 2).tolist(), float(hc_.get('standoff_mm', 0.))), flush=True)
+        env.x_wcv['Ws'] = torch.eye(4, device=dev).repeat(N, 1, 1); env.x_wcv['qprev'] = torch.zeros(N, len(rc_), device=dev)
+        env.x_wcv['q0'] = torch.zeros(N, len(rc_), device=dev)
+        env.x_wcv['hoff'] = torch.zeros(N, len(rc_), device=dev); env.x_wcv['hcap'] = torch.zeros(N, dtype=torch.bool, device=dev); env.x_wcv['heur']['nh'] = max(1., float(hc_.get('handoff_blend_s', .3))*100.)
+        env.x_wcv['heur'].update(nhold=float(hc_.get('handoff_hold_s', 0.))*100., aim=hc_.get('aim', 'command'), gain=float(hc_.get('servo_gain', .06)), servo_from=float(hc_.get('servo_from', .5)),
+                                 max_m=float(hc_.get('servo_max_mm', 30.))*1e-3, max_rad=math.radians(float(hc_.get('servo_max_deg', 10.))))
+        env.x_wcv['Wsa'] = torch.eye(4, device=dev).repeat(N, 1, 1); env.x_wcv['Dp'] = torch.zeros(N, 3, device=dev); env.x_wcv['Dr'] = torch.zeros(N, 3, device=dev)
+        print('wcv heuristic planner: align %.2f s, descend %.2f s, settle %.2f s (%.0f / %.0f / %.0f frames from %.2f s, handoff %.2f s)' % (
+            NA/fps_, NB/fps_, NC/fps_, NA, NB, NC, ks*.01, hk*.01), flush=True)
+    d.qpos[:] = qs; mujoco.mj_kinematics(m, d)
+    print('wcv start: %d joints from the real pose at %.2f s | thumb-index midpoint %.0f mm above the grasp point (%.0f mm along the pipette from its origin) '
+          '| hand offset disc %.0f mm, yaw +-%.0f deg, height +-%.0f mm | start offset blended out over %s s' % (
+              len(J), ks*.01, h0*1e3, 1e3*np.linalg.norm(gl), Wc.get('xy_mm', 15.), float(Wc.get('yaw_deg', 15.)), float(Wc.get('height_rand_mm', 10.)), [b0, b1]), flush=True)
+
+
+def wcv_prior(env, ids, frames):
+    """(12-02) wcv episodes (frames == start_s): draw the hand offset (disc xy, yaw, height) and set the robot's pipette estimate to "exactly
+    under the gap" (no head camera); called before the reset's arm IK so the re-anchored command starts from this estimate."""
+    Wc = getattr(env, 'x_wcv', None)
+    if Wc is None: return
+    h = env.x_hold['stand']; dev = env.device
+    if getattr(env, 'x_cvest', None) is None: env.x_cvest = {'dm': h['dm'].clone(), 'thm': h['thm'].clone()}
+    env.x_cvest['dm'][ids] = h['dm'][ids]; env.x_cvest['thm'][ids] = h['thm'][ids]   # the CV's own estimate (the student's input; cv_step updates it)
+    if Wc.get('privileged'):   # (12-02, user: "this planner has privileged information of where the hand and pipette are") the expert (planner +
+        # teacher re-anchoring) uses the TRUE placement; the student only sees env.x_cvest
+        h['dm'][ids] = h['d'][ids]; h['thm'][ids] = h['th'][ids]
+    sel = frames == Wc['ks']; Wc['on'][ids] = sel
+    if not bool(sel.any()): return
+    w = ids[sel]; n = len(w); g_ = env.gen
+    r_ = Wc['xy']*torch.sqrt(torch.rand(n, device=dev, generator=g_)); a_ = 2*math.pi*torch.rand(n, device=dev, generator=g_)
+    dp = torch.stack([r_*torch.cos(a_), r_*torch.sin(a_)], 1); dyaw = Wc['yaw']*(2*torch.rand(n, device=dev, generator=g_)-1)
+    dz = Wc['hr']*(2*torch.rand(n, device=dev, generator=g_)-1); Wc['pert'][w] = torch.cat([dp, dz[:, None], dyaw[:, None]], 1)
+    one = torch.ones(n, device=dev); Ht = _H(one, h['d'][w], h['th'][w], h['c']); P = _H(one, dp, dyaw, Wc['gp'])
+    # prior: the pipette at the nominal hand-relative place, H(dm, thm) = Ht . P (a rotation th + dyaw about the vertical + a translation)
+    cxy = h['c'][:2]; HP = Ht@P; img = (HP[:, :2, :2]@cxy[:, None])[..., 0]+HP[:, :2, 3]
+    E = env.x_cvest if Wc.get('privileged') else h
+    E['dm'][w] = img-cxy; E['thm'][w] = h['th'][w]+dyaw
+    if not Wc.get('privileged'): env.x_cvest['dm'][w] = E['dm'][w]; env.x_cvest['thm'][w] = E['thm'][w]
+    for k_ in ('dm0', 'thm0'):   # the CV's gate reference (cv_step max_mm / max_deg): the prior
+        if h.get(k_) is not None: h[k_][w] = E[k_[:-1]][w]
+    if getattr(env, 'x_cv', None) is not None: env.x_cv['nupd'][w] = 0; env.x_cv['nin'][w] = 0.
+
+
+def wcv_reset(env, ids, frames, q):
+    """(12-02) wcv episodes: start pose by IK over the TRUE pipette + the drawn hand offset, CSV fingers; q = the reset qpos rows (modified in
+    place); command path set to the start command; the planner's start offset stored (label = start command at start_s exactly)."""
+    Wc = getattr(env, 'x_wcv', None)
+    if Wc is None: return
+    sel = frames == Wc['ks']
+    if not bool(sel.any()): return
+    w = ids[sel]; n = len(w); dev = env.device; h = env.x_hold['stand']; pe = Wc['pert'][w]
+    one = torch.ones(n, device=dev); Ht = _H(one, h['d'][w], h['th'][w], h['c'])                       # nominal -> true pipette placement
+    P = _H(one, pe[:, :2], pe[:, 3], Wc['gp']); P[:, 2, 3] += pe[:, 2]                                 # hand offset about the nominal grasp point
+    Wt = Ht@P@Wc['W0'][None]
+    cols = env.x_arm_side['R']; seed = Wc['arm0'][None].expand(n, -1).contiguous()
+    qa, rp, rr = env.x_ik.solve('R', Wt, seed, seed, iters=40, margin=0.)
+    Wc['ik_res'] = (float(rp.max()), float(rr.max()))
+    row = (frames[sel]*env.per_frame).clamp(max=len(env.cmd_sim)-1); c = env.cmd_sim[row].clone()
+    qc, _, _ = env.x_ik.solve('R', Wt@torch.linalg.inv(env.x_ik.fk('R', env.qpos_ref[frames[sel]][:, env.aq[cols]].float()))@env.x_ik.fk('R', c[:, cols]),
+                              c[:, cols], c[:, cols], iters=40, margin=0.)   # the command whose FK carries the same feed-forward offset as the reference's
+    sl = sel.nonzero().squeeze(-1)
+    qrow = q[sl]; qrow[:, Wc['qa_arm']] = qa; qrow[:, Wc['qa_f']] = Wc['f0'][None]; q[sl] = qrow
+    cs = c.clone(); cs[:, cols] = qc; cs[:, Wc['ac_f']] = Wc['fc0'][None]
+    # command path: start exactly at the start command; the planner adds off x sched(k) to its label (re-anchored reference + aperture + retime)
+    hd = env.x_hdelta[w].clone(); A = env.x_plan.get('ap')
+    if A is not None: hd[:, A['cols']] += A['w'][frames[sel]][:, None]*A['dq'][None]
+    Wc['off'][w] = cs-(c+hd); env.x_hdelta[w] = cs-c
+    if Wc.get('heur') is not None:   # (12-02) heuristic planner state: the ACTUAL start wrist (FK of the arm qpos), the command seed, and the command-vs-actual
+        # offset at the start (gravity feed-forward of the command: the integral servo starts from it, so the first command is the start command)
+        Wc['Ws'][w] = env.x_ik.fk('R', qc); Wc['qprev'][w] = qc; Wc['q0'][w] = qc; Wc['hcap'][w] = False; Wc['hoff'][w] = 0.
+        Ta_ = env.x_ik.fk('R', qa); Tc_ = env.x_ik.fk('R', qc); Wc['Wsa'][w] = Ta_   # (12-03) aim 'actual': the actual start wrist; the correction starts at command - actual
+        Wc['Dp'][w] = Tc_[:, :3, 3]-Ta_[:, :3, 3]; Wc['Dr'][w] = _rlog(Tc_[:, :3, :3]@Ta_[:, :3, :3].transpose(1, 2))
+    ia = env.x_arm; ca = cs[:, ia].clamp(env.x_alo, env.x_ahi)
+    env.x_prev_arm[w] = ca; env.x_tick[w] = ca; env.x_tickq[w] = ca; cc = cs.clone(); cc[:, ia] = ca; env.ctrl[w] = torch.clamp(cc, env.lo, env.hi)
+    if getattr(env, 'x_prev_fing', None) is not None: env.x_prev_fing[w] = env.ctrl[w][:, env.finger_mask]
 
 
 def planner_step(env, k, q_seed, Hs):
@@ -1134,17 +1358,97 @@ def planner_step(env, k, q_seed, Hs):
     A = P.get('ap')
     if A is not None:   # (12-02) wider thumb-index aperture during the approach, back to the reference before the handoff
         wa = (A['w'][k]*pre.float())[:, None]; env.x_hdelta[:, A['cols']] = env.x_hdelta[:, A['cols']]+wa*A['dq'][None]
-    s = P['s'][k]; act = pre & (s > 0)
-    if act.any():   # pre-grasp standoff of the right (physical left) wrist, in the measured holder frame
+    s = P['s'][k]; Ro = P.get('rot'); act = pre & (s > 0)
+    if Ro is not None: act = act | (pre & (Ro['w'][k] > 0))
+    if act.any():   # pre-grasp standoff of the right (physical left) wrist, in the measured holder frame; (12-02) + the approach rotation
         cols = env.x_arm_side['R']; qs = q_seed[act][:, cols]; T = env.x_ik.fk('R', qs)
         S = torch.eye(4, device=env.device).repeat(int(act.sum()), 1, 1); S[:, :3, 3] = s[act, None]*P['n'][None]
-        q, _, _ = env.x_ik.solve('R', Hs['stand'][act]@S@T, qs, qs, iters=6, margin=0.)
+        if Ro is not None: T = Ro['D'][k[act]]@T
+        q, _, _ = env.x_ik.solve('R', Hs['stand'][act]@S@T, qs, qs, iters=(Ro['iters'] if Ro is not None else 6), margin=0.)
         dq = env.x_hdelta[act]; dq[:, cols] = q-qs; env.x_hdelta[act] = dq
+    Rt = P.get('rt')
+    if Rt is not None:   # (12-02) wrist retime (planner_init): the backward rate-limited wrist trajectory, before the handoff
+        env.x_hdelta[:, Rt['cols']] = env.x_hdelta[:, Rt['cols']]+Rt['dw'][k]*pre.float()[:, None]
+    Wc = getattr(env, 'x_wcv', None)
+    if Wc is not None and Wc.get('heur') is None:   # (12-02) wcv start: the start offset (start pose vs the re-anchored reference at start_s), cosine-decayed over blend_s
+        env.x_hdelta = env.x_hdelta+Wc['off']*(Wc['sched'][k]*(Wc['on'] & pre).float())[:, None]
+    hon = (Wc['on'] & (k < Wc['heur']['gk'])) if (Wc is not None and Wc.get('heur') is not None) else None   # (12-03) gk = the end of the scripted grasp (= tk without one)
+    if hon is not None and bool(hon.any()):   # (12-02) heuristic planner (wcv_init): align, descend, (insert), settle -> the reference pose at target_s
+        Hh = Wc['heur']; w = hon.nonzero().squeeze(-1); kk = k[w]; tau = (kk-Wc['ks']).float()
+        mj = lambda x_: (lambda c_: c_*c_*c_*(10-15*c_+6*c_*c_))(x_.clamp(0, 1))
+        if Hh['direct']:   # (12-03, user: "directly go from the csv hand pose to the grip rather than stop somewhere in the middle"): one min-jerk move
+            sM = mj(tau/Hh['NM']); sA = sM; sB = torch.zeros_like(tau); sI = torch.zeros_like(tau)
+        else:
+            sA = mj(tau/Hh['NA']); sB = mj((tau-Hh['NA'])/Hh['NB']); sI = mj((tau-Hh['NA']-Hh['NB'])/max(Hh['NI'], 1e-6)) if Hh['NI'] > 0 else torch.ones_like(tau)
+        # PRIVILEGED (user: "this planner has privileged information of where the hand and pipette are"): the grip pose re-anchored with the
+        # holder estimate = the TRUE placement (wcv.privileged; + the episode's grip-location draw), in COMMAND space like the reference's
+        # re-anchoring (FK of the arm command), so the last planner command IS the teacher's base command at the handoff (no jump)
+        aim_ = Hh['aim'] == 'actual'
+        if aim_:   # (12-03, user: "it didn't aim to the pipette correctly, it has the privileged information of where the pipette is"): the target =
+            # the reference's wrist at target_s relative to the pipette, placed on the pipette's CURRENT pose (tracked planar pose + its height
+            # change; no grip-location draw), in the ACTUAL wrist space, from the actual start wrist; the command is corrected by an integral of
+            # the true wrist error (Dp / Dr, world frame) -- the arm's own errors (encoder offsets, gains, sag) no longer move the grip
+            h_ = env.x_hold['stand']; Ht = _H(torch.ones(len(w), device=env.device), h_['dm'][w], h_['thm'][w], h_['c'])
+            if Wc.get('dz') is not None: Ht[:, 2, 3] += Wc['dz'][w]
+            Wg = Ht@env.W_ref['right'][Hh['tk']][None].float(); Ws = Wc['Wsa'][w]
+        else:
+            Wg = holder_T(env, 'stand', torch.full_like(kk, Hh['tk']), w, meas=True)@Hh['Tg'][None]; Ws = Wc['Ws'][w]
+        ps, pg = Ws[:, :3, 3], Wg[:, :3, 3]; th_ = env.x_hold['stand']['thm'][w]; c_, s_ = torch.cos(th_), torch.sin(th_)
+        n_ = torch.stack([c_*Hh['n0'][0]-s_*Hh['n0'][1], s_*Hh['n0'][0]+c_*Hh['n0'][1], Hh['n0'][2].expand_as(c_)], -1)   # the approach direction, rotated with the placement
+        pso = pg+Hh['so']*n_; pa = pso.clone(); pa[:, 2] = ps[:, 2]                                                      # standoff point, the point above it at the start height
+        if Hh['direct']: pa = pg.clone()   # straight line start -> grip (position and orientation together)
+        Tt = torch.eye(4, device=env.device).repeat(len(w), 1, 1); Tt[:, :3, 3] = ps+sA[:, None]*(pa-ps)+sB[:, None]*(pso-pa)+sI[:, None]*(pg-pso)
+        Tt[:, :3, :3] = Ws[:, :3, :3]@_rexp(sA[:, None]*_rlog(Ws[:, :3, :3].transpose(1, 2)@Wg[:, :3, :3]))
+        if aim_:   # the desired ACTUAL wrist -> the command target: + the integral correction (from servo_from of the move on; starts at the command-vs-actual offset)
+            Wa = env._poses('right')[0][w]; tot_ = max(1., Hh['NA']+Hh['NB']+Hh['NI']); st = (tau >= Hh['servo_from']*tot_).float()[:, None]
+            Dp = Wc['Dp'][w]+Hh['gain']*st*(Tt[:, :3, 3]-Wa[:, :3, 3]); Dr = Wc['Dr'][w]+Hh['gain']*st*_rlog(Tt[:, :3, :3]@Wa[:, :3, :3].transpose(1, 2))
+            Dp = Dp*(Hh['max_m']/Dp.norm(dim=1, keepdim=True).clamp(min=Hh['max_m'])); Dr = Dr*(Hh['max_rad']/Dr.norm(dim=1, keepdim=True).clamp(min=Hh['max_rad']))
+            Wc['Dp'][w] = Dp; Wc['Dr'][w] = Dr; Tt = Tt.clone(); Tt[:, :3, 3] = Tt[:, :3, 3]+Dp; Tt[:, :3, :3] = _rexp(Dr)@Tt[:, :3, :3]
+        sN = mj(tau/max(1., Hh['NA']+Hh['NB']+Hh['NI'])); q0 = Wc['q0'][w]; qn = q0+sN[:, None]*(Hh['qnom'][None]-q0)   # null space: start config -> the reference's, gradually
+        seed = Wc['qprev'][w]; qn = seed+Hh['nsr']*(qn-seed)   # a gentle null-space pull (the full one fought the task: label jitter 0.1-1.7 rad/s step to step)
+        q, _, _ = env.x_ik.solve('R', Tt, seed, qn, iters=Hh['iters'], margin=0.); Wc['qprev'][w] = q
+        row = (kk*env.per_frame).clamp(max=len(env.cmd_sim)-1); c = env.cmd_sim[row]; cols = env.x_arm_side['R']; hd = env.x_hdelta[w]
+        sF = sI if Hh['NI'] > 0 else sB   # fingers: open (start pre-shape) until the insert, then the reference's handoff pre-shape
+        if Hh['direct']: sF = mj((tau-Hh['fc_from']*Hh['NM'])/max(1e-6, Hh['NM']+Hh['NC']-Hh['fc_from']*Hh['NM']))   # direct: fingers open until fc_from of the move, closed by the end of the settle
+        fc_ = Wc['fc0'][None]+sF[:, None]*(Hh['fH'][None]-Wc['fc0'][None])
+        if Hh['fG'] is not None:   # (12-03, user: "isn't rf5 directly starts from the grip"): the planner also closes the hand, slowly, from the pre-grasp at
+            # target_s to grasp_fingers (Rf5's own median finger command at grasp_s) over [target_s, grasp_s], arm held at the grip; Rf5 from grasp_s
+            sG = mj((kk-Hh['tk']).float()/max(1., Hh['gk']-Hh['tk'])); fc_ = fc_+sG[:, None]*(Hh['fG'][None]-fc_)
+        hd[:, cols] = q-c[:, cols]; hd[:, Wc['ac_f']] = fc_-c[:, Wc['ac_f']]; env.x_hdelta[w] = hd
+    if hon is not None and bool((Wc['on'] & ~hon).any()):   # (12-02) after the heuristic (target_s): its last arm command vs the base command from
+        # then on (holder IK from the reference command; a different null-space solution in a few worlds, up to 0.4 rad):
+        # captured at the first step after it, cosine-decayed over handoff_blend_s
+        Hh = Wc['heur']; cols = env.x_arm_side['R']; w = (Wc['on'] & ~hon).nonzero().squeeze(-1); kk = k[w]
+        row = (kk*env.per_frame).clamp(max=len(env.cmd_sim)-1); base = env.cmd_sim[row][:, cols]+env.x_hdelta[w][:, cols]
+        new_ = ~Wc['hcap'][w]
+        if bool(new_.any()): wn = w[new_]; Wc['hoff'][wn] = Wc['qprev'][wn]-base[new_]; Wc['hcap'][wn] = True
+        u = ((kk-Hh['gk']-Hh['nhold']).float()/Hh['nh']).clamp(0, 1); sh = .5*(1+torch.cos(math.pi*u))   # held handoff_hold_s, then decayed over handoff_blend_s
+        hd = env.x_hdelta[w]; hd[:, cols] += Wc['hoff'][w]*sh[:, None]; env.x_hdelta[w] = hd
+
+
+def _track_true(env, k):
+    """(12-02, wcv.privileged) before the handoff the expert's stand estimate (dm, thm) = the pipette's CURRENT planar pose (it rolls / slides on
+    the tilted table: 85 / 256 worlds moved > 5 mm before the grasp, the planner aimed at the reset place -> 76 % held); frozen from the handoff"""
+    h = env.x_hold['stand']; pre = k < env.x_plan['hk']
+    if not bool(pre.any()): return
+    Wc = env.x_wcv
+    if 'trk' not in Wc:   # the pipette's long axis (body z) and origin at its reset place, nominal (no holder offset)
+        import mujoco
+        m = env.mjm; d_ = mujoco.MjData(m); d_.qpos[:] = env.qpos_ref[0].cpu().numpy(); mujoco.mj_kinematics(m, d_); ob_ = m.body('right_object').id
+        Wc['trk'] = dict(ob=ob_, p0=torch.as_tensor(d_.xpos[ob_], dtype=torch.float32, device=env.device), a0=float(np.arctan2(d_.xmat[ob_].reshape(3, 3)[1, 2], d_.xmat[ob_].reshape(3, 3)[0, 2])))
+    T_ = Wc['trk']; ax = env.xmat[:, T_['ob']][..., :, 2] if env.xmat.dim() == 4 else env.xmat[:, T_['ob']].view(-1, 3, 3)[:, :, 2]
+    th = torch.atan2(ax[:, 1], ax[:, 0])-T_['a0']; th = torch.atan2(torch.sin(th), torch.cos(th)); c = h['c']   # yaw of the long axis (a roll about it does not change it)
+    ca, sa = torch.cos(th), torch.sin(th); r = (T_['p0'][:2]-c[:2])[None]; rr = torch.stack([ca*r[:, 0]-sa*r[:, 1], sa*r[:, 0]+ca*r[:, 1]], -1)
+    d = env.xpos[:, T_['ob'], :2]-c[:2][None]-rr
+    dz = env.xpos[:, T_['ob'], 2]-T_['p0'][2]; Wc['dz'] = torch.where(pre, dz, Wc['dz']) if Wc.get('dz') is not None else torch.where(pre, dz, torch.zeros_like(dz))
+    h['dm'] = torch.where(pre[:, None], d, h['dm']); h['thm'] = torch.where(pre, th, h['thm'])
 
 
 def holder_step(env, k):
     """Per control step: the IK correction of the demo's arm command for the moved holders (applied in arm_command)."""
     if not getattr(env, 'x_hold', None): return
+    Wc_ = getattr(env, 'x_wcv', None)
+    if Wc_ is not None and Wc_.get('privileged') and Wc_.get('track', True): _track_true(env, k)   # (12-02) privileged expert: the pipette's current pose
     row = (env.frame*env.per_frame).clamp(max=len(env.cmd_sim)-1); q_seed = env.cmd_sim[row]
     for h_ in env.x_hold.values():
         if h_.get('ref') is not None: _meas_blend(env, h_, k)   # (12-02) refined (wrist camera) estimate blended in
@@ -1256,6 +1560,7 @@ def holder_reset(env, ids, frames):
             env.qpos[w, a:a+2] = qr[sel, a:a+2]+sl[:, :2]; env.qpos[w, a+2] = qr[sel, a+2]
             qz = torch.stack([torch.cos(sl[:, 2]/2), torch.zeros_like(sl[:, 2]), torch.zeros_like(sl[:, 2]), torch.sin(sl[:, 2]/2)], -1)
             env.qpos[w, a+3:a+7] = _qmul(qz, qr[sel, a+3:a+7])
+    wcv_prior(env, ids, frames)   # (12-02) wcv start: the hand offset and the "under the gap" estimate (before the re-anchored command below)
     # consistent start: arms by IK toward the moved targets, objects rigidly with their holder / hand, carrier with the pipette
     Hs = {nm: holder_T(env, nm, frames, ids) for nm in env.x_hold}
     q = env.qpos[ids]; qa = env.qpos_ref[frames][:, env.aq]
@@ -1267,10 +1572,18 @@ def holder_reset(env, ids, frames):
     if hs is not None and hs.get('grip') is not None:   # (12-02) the hand starts at its randomized grip location on the pipette (arms only)
         G = hs['grip']; G['ax'][ids] = G['ax_r']*(2*torch.rand(n, device=dev, generator=env.gen)-1); G['roll'][ids] = G['roll_r']*(2*torch.rand(n, device=dev, generator=env.gen)-1)
         Hg = dict(Ha); Hg['stand'] = Ha['stand']@_grip_T(hs, hs['w'][frames]*G['ramp'][frames], ids)
-    dq = _arm_delta(env, qa, Hg); q[:, env.aq[env.x_arm]] += dq[:, env.x_arm]
+    Pr = (getattr(env, 'x_plan', None) or {}).get('rot'); itr = None
+    if Pr is not None:   # (12-02) planner approach rotation: episodes started during the approach begin on the rotated hand pose (arm and command)
+        Dr = Pr['D'][frames.clamp(max=Pr['D'].shape[0]-1)]; Hg = dict(Hg); Hg['stand'] = Hg['stand']@Dr; itr = {'R': Pr['iters']}
+    dq = _arm_delta(env, qa, Hg, itr); q[:, env.aq[env.x_arm]] += dq[:, env.x_arm]
     # the command path starts from the re-anchored command too (else the rate limit drags the arm back toward the nominal command for ~0.1 s)
     Hm = {nm: holder_T(env, nm, frames, ids, meas=True) for nm in env.x_hold}
-    row = (frames*env.per_frame).clamp(max=len(env.cmd_sim)-1); c = env.cmd_sim[row]; dqc = _arm_delta(env, c, Hm)
+    if Pr is not None: Hm['stand'] = Hm['stand']@Dr
+    row = (frames*env.per_frame).clamp(max=len(env.cmd_sim)-1); c = env.cmd_sim[row]; dqc = _arm_delta(env, c, Hm, itr)
+    Rt = (getattr(env, 'x_plan', None) or {}).get('rt')
+    if Rt is not None:   # (12-02) wrist retime: episodes started before the handoff begin on the retimed wrist (arm state and command path)
+        dw = Rt['dw'][frames.clamp(max=Rt['dw'].shape[0]-1)]*(frames < env.x_plan['hk']).float()[:, None]
+        dqc[:, Rt['cols']] += dw; q[:, env.aq[Rt['cols']]] += dw
     env.x_hdelta[ids] = dqc; ca = (c+dqc)[:, env.x_arm].clamp(env.x_alo, env.x_ahi)
     env.x_prev_arm[ids] = ca; env.x_tick[ids] = ca; env.x_tickq[ids] = ca; cc = c+dqc; cc[:, env.x_arm] = ca; env.ctrl[ids] = torch.clamp(cc, env.lo, env.hi)
     for nm, h in env.x_hold.items():
@@ -1289,7 +1602,9 @@ def holder_reset(env, ids, frames):
     c[:, 3] = torch.atan2(-Rn[:, 1, 2], Rn[:, 2, 2]); c[:, 4] = torch.asin(Rn[:, 0, 2].clamp(-1, 1)); c[:, 5] = torch.atan2(-Rn[:, 0, 1], Rn[:, 0, 0])
     p = c[:, :3]; c[:, :3] = (T[:, :3, :3]@p[..., None])[..., 0]+T[:, :3, 3]          # slides are world-aligned from the world origin
     if Ha is not Hs: c[:, 2] += (1-env.x_hold['stand']['w'][frames])*env.base_offz[ids]   # (11-17 b) with the pipette
-    q[:, cq] = c; env.qpos[ids] = q
+    q[:, cq] = c
+    wcv_reset(env, ids, frames, q)   # (12-02) wcv start: arm / fingers at the real start pose over the pipette, command path from it
+    env.qpos[ids] = q
 
 
 # ---------------------------------------------------------------------------------------------- deployable student (11-05)
@@ -1334,8 +1649,10 @@ def student_init(env):
         env.x_noref_prog = sc.get('progress', True) is not False; env.x_pyaw = torch.zeros(env.num_envs, 1, device=dev) if sc.get('pip_yaw') else None
         o = len(lay)*env.nu
         if env.x_noref_prog: lay.append({'name': 'clip_progress', 'start': o, 'size': 1}); o += 1
-        lay.append({'name': 'pipette_xyz_est_base_m (head camera, once at the start; nominal %s)' % [round(x, 4) for x in env.x_pxyz_nominal], 'start': o, 'size': 3}); o += 3
-        if env.x_pyaw is not None: lay.append({'name': 'pipette_yaw_est_rad (head camera, once at the start; vs the nominal place)', 'start': o, 'size': 1}); o += 1
+        env.x_nohead = bool(sc.get('no_head'))   # (12-02, user: "totally abandon the head camera initial detection") no head-camera input at all
+        if not env.x_nohead:
+            lay.append({'name': 'pipette_xyz_est_base_m (head camera, once at the start; nominal %s)' % [round(x, 4) for x in env.x_pxyz_nominal], 'start': o, 'size': 3}); o += 3
+            if env.x_pyaw is not None: lay.append({'name': 'pipette_yaw_est_rad (head camera, once at the start; vs the nominal place)', 'start': o, 'size': 1}); o += 1
         # (12-02, user picked "CV estimate as input": the real CV (full-res wrist D405, xy + yaw, 10-30 Hz) runs outside the network) cv_input: the LIVE
         # stand estimate of holder.cv (head camera until the wrist CV sees the pipette, then each CV frame blended in with cv.gain, frozen from
         # cv.freeze_s) as the pipette position (base frame, like the head-camera input) + yaw + a flag (1 once the CV has updated in this episode)
@@ -1405,12 +1722,12 @@ def student_parts(env):
     if getattr(env, 'x_meas', None) is None: return []
     depth_update(env)   # (11-10) renders every cfg.every calls; the image lives in env.x_depth['obs'], not in the vector
     if getattr(env, 'x_noref', False):
-        out = [env.x_pxyz]+([env.x_pyaw] if getattr(env, 'x_pyaw', None) is not None else [])
+        out = [] if getattr(env, 'x_nohead', False) else [env.x_pxyz]+([env.x_pyaw] if getattr(env, 'x_pyaw', None) is not None else [])
         if getattr(env, 'x_cvin', False):   # (12-02) live CV estimate (holder.cv) as an input, same conversion as the head-camera input (measure)
-            h = env.x_hold['stand']; N_ = env.num_envs; Tm = _H(torch.ones(N_, device=env.device), h['dm'], h['thm'], h['c'])
+            h = env.x_hold['stand']; E = getattr(env, 'x_cvest', None) or h; N_ = env.num_envs; Tm = _H(torch.ones(N_, device=env.device), E['dm'], E['thm'], h['c'])
             pm = (Tm[:, :3, :3]@env.x_pip0[None, :, None])[..., 0]+Tm[:, :3, 3]
             if h.get('dzm') is not None: pm[:, 2] = pm[:, 2]+h['dzm']
-            cb_, Rb_ = env.x_base_T; out += [(pm-cb_[None])@Rb_, h['thm'][:, None], (env.x_cv['nupd'] > 0).float()[:, None]]
+            cb_, Rb_ = env.x_base_T; out += [(pm-cb_[None])@Rb_, E['thm'][:, None], (env.x_cv['nupd'] > 0).float()[:, None]]
         return out
     XS = getattr(env, 'x_scan', None)
     if XS is not None and XS['obs'] == 'embedding': return [XS['emb'][XS['j']]]
@@ -1584,9 +1901,13 @@ def frame_advance(env):
     """per-world frame increment: frame_step, or up to the frame before a gated event while the wrist is not yet at its event pose (<= cap)"""
     step = env.frame_step
     if not hasattr(env, 'x_gate'): _gate_init(env)
-    G = env.x_gate
-    if G is None: return step
-    inc = torch.full_like(env.frame, step); env.x_gate_hold = torch.zeros_like(env.x_gate_hold)
+    G = env.x_gate; Wc = getattr(env, 'x_wcv', None)
+    if G is None and (Wc is None or Wc.get('wk') is None): return step
+    inc = torch.full_like(env.frame, step)
+    if Wc is not None and Wc.get('wk') is not None:   # (12-02) wcv time warp: the reference clock at warp.rate from start_s until warp.until_s (align above the pipette before the descent)
+        inc = torch.where(Wc['on'] & (env.frame < Wc['wk']), torch.full_like(inc, max(1, int(round(step*Wc['wrate'])))), inc)
+    if G is None: return inc
+    env.x_gate_hold = torch.zeros_like(env.x_gate_hold)
     for e, (side, g, kind) in enumerate(G['events']):
         cross = (env.frame < g) & (env.frame+step >= g)
         if not bool(cross.any()): continue
@@ -1762,6 +2083,11 @@ def depth_reset(env, ids):
             X['te'][ids, j] += dp@X['Rwc'][j]                                               # -> camera frame (Rwc^T dp)
             r_, p_, y_ = ((2*torch.rand(n, 3, device=dev, generator=g)-1)*rpy).unbind(1)
             X['Re'][ids, j] = _rot(2, r_)@_rot(0, p_)@_rot(1, y_)@X['Re'][ids, j]
+    if X['cfg'].get('model') == 'simple':   # (12-02) depth_simple: per-episode noise sigma (mm at 0.15 m) and pixel dropout fraction
+        S_ = X['cfg'].get('simple') or {}; N_ = env.num_envs
+        if 'sig' not in X: X['sig'] = torch.zeros(N_, device=dev); X['drop'] = torch.zeros(N_, device=dev)
+        a_, b_ = [float(v) for v in S_.get('sigma_mm', [.5, 3.])]; X['sig'][ids] = a_+(b_-a_)*torch.rand(n, device=dev, generator=g)
+        a_, b_ = [float(v) for v in S_.get('dropout_p', [0., .03])]; X['drop'][ids] = a_+(b_-a_)*torch.rand(n, device=dev, generator=g)
     hh = X['cfg'].get('hand_holes')   # (11-17) per-episode own-hand pixel loss, latency (renders), see DEPTH_DEFAULT
     if hh: X['ph'][ids] = float(hh[0])+(float(hh[1])-float(hh[0]))*torch.rand(n, device=dev, generator=g)
     LR = X['cfg'].get('lat_renders') or [1, 1]; LW = X['cfg'].get('lat_w')
@@ -1789,6 +2115,36 @@ def _quat2mat(q):
 
 def _blur(x, KS):
     k, nrm = KS; return torch.nn.functional.conv2d(x, k, padding=k.shape[-1]//2)/nrm
+
+
+def depth_simple(env, z):
+    """(12-02, user: "for depth image randomization, apply depth clipping, pixel-level Gaussian noise, and random artifacts to the raw rendered depth
+    image, and depth clipping, hole filling, spatial smoothing and temporal smoothing to the raw real-world depth image" -- the real side:
+    perception/depth_preproc.py). extras.student.depth.model = 'simple', depth.simple = {
+      clip_m [zmin, zmax]   saturate to the range (no hit / beyond = zmax; nearer than zmin = zmin)            default [0.07, 0.40]
+      sigma_mm [lo, hi]     per-episode Gaussian sigma at 0.15 m, growing with depth^2 (stereo), per pixel      default [0.5, 3.0]
+      dropout_p [lo, hi]    per-episode fraction of single pixels lost (0 = invalid)                           default [0.0, 0.03]
+      holes_n [lo, hi], holes_px [lo, hi]   per image, rectangular holes (0) of side lo..hi px                 default [0, 4], [2, 8]
+      flying_n [lo, hi], flying_px [lo, hi] per image, small patches at a random depth in the range           default [0, 2], [1, 3]}
+    z: true depth (N, C, H, W) m, 0 = no hit. Returns m, 0 = invalid."""
+    X = env.x_depth; S_ = X['cfg'].get('simple') or {}; g = env.gen; dev = env.device; N, C, H, W = z.shape
+    lo, hi = [float(v) for v in S_.get('clip_m', [.07, .40])]
+    zc = torch.where(z <= 0, torch.full_like(z, hi), z).clamp(lo, hi)
+    sig = X['sig'].view(N, 1, 1, 1)*1e-3*(zc/.15)**2
+    zc = (zc+sig*torch.randn(z.shape, device=dev, generator=g)).clamp(lo, hi)
+    u = torch.rand(z.shape, device=dev, generator=g); zc = torch.where(u < X['drop'].view(N, 1, 1, 1), torch.zeros_like(zc), zc)
+    vv = torch.arange(H, device=dev).view(1, 1, H, 1); uu = torch.arange(W, device=dev).view(1, 1, 1, W)
+    def rects(nr, pr):
+        n_ = torch.randint(int(nr[0]), int(nr[1])+1, (N, C), device=dev, generator=g); m_ = torch.zeros(z.shape, dtype=torch.bool, device=dev)
+        for i in range(int(nr[1])):
+            cy = torch.randint(0, H, (N, C, 1, 1), device=dev, generator=g); cx = torch.randint(0, W, (N, C, 1, 1), device=dev, generator=g)
+            hy = torch.randint(int(pr[0]), int(pr[1])+1, (N, C, 1, 1), device=dev, generator=g); hx = torch.randint(int(pr[0]), int(pr[1])+1, (N, C, 1, 1), device=dev, generator=g)
+            m_ |= (n_ > i).view(N, C, 1, 1) & ((vv-cy).abs()*2 < hy) & ((uu-cx).abs()*2 < hx)
+        return m_
+    zc = torch.where(rects(S_.get('holes_n', [0, 4]), S_.get('holes_px', [2, 8])), torch.zeros_like(zc), zc)
+    fm = rects(S_.get('flying_n', [0, 2]), S_.get('flying_px', [1, 3]))
+    zc = torch.where(fm, lo+(hi-lo)*torch.rand((N, C, 1, 1), device=dev, generator=g).expand_as(zc), zc)
+    return zc
 
 
 def depth_noise(env, z, obj, hand=None):
@@ -1843,7 +2199,7 @@ def depth_update(env):
         for j in range(2): mjw.get_depth(X['rc'], j, 1., X['zb'][j]); mjw.get_segmentation(X['rc'], j, X['sb'][j])
     z = torch.stack([wp.to_torch(b) for b in X['zb']], 1)
     seg = torch.stack([wp.to_torch(b)[..., 0] for b in X['sb']], 1).long(); seg = torch.where(seg < 0, torch.full_like(seg, len(X['objg'])-1), seg)
-    zn = depth_noise(env, z, X['objg'][seg], X['handg'][seg])
+    zn = depth_simple(env, z) if X['cfg'].get('model') == 'simple' else depth_noise(env, z, X['objg'][seg], X['handg'][seg])   # (12-02) user's randomization
     new = (zn*1000.).round().clamp(0, 32767).to(torch.int16); R_ = X['ring']; dp_ = float(X['cfg'].get('drop_p', 0.))
     if dp_ > 0:   # (11-17) lost frames: the world keeps its previous frame (not on an episode's first render)
         lost = (torch.rand(new.shape[0], device=env.device, generator=env.gen) < dp_) & (X['nren'] > 0)
@@ -1904,10 +2260,12 @@ def cv_init(env):
           (a_*1e3).round().tolist()), flush=True)
 
 
-def cv_measure(env, dm, thm, cam=0):
-    """One ICP pass on the current student image: returns (dm', thm', inliers) from the start (dm, thm) (N, 2), (N,)."""
-    CV = env.x_cv; C = CV['cfg']; DX = env.x_depth; N = env.num_envs; dev = env.device; H, W, f = DX['H'], DX['W'], DX['f']
-    z = DX['obs'][:, cam].float()*1e-3; pose = DX['obs_pose'][:, cam]; cp, cR = pose[:, :3], pose[:, 3:].view(N, 3, 3)
+def cv_measure(env, dm, thm, cam=0, ids=None):
+    """One ICP pass on the current student image: returns (dm', thm', inliers) from the start (dm, thm) (N, 2), (N,). ids: only these worlds
+    (dm / thm then hold their rows; (12-02) the grid search is costly, the CV runs for the worlds with a new image in the window only)."""
+    CV = env.x_cv; C = CV['cfg']; DX = env.x_depth; dev = env.device; H, W, f = DX['H'], DX['W'], DX['f']
+    sel_ = slice(None) if ids is None else ids; N = env.num_envs if ids is None else len(ids)
+    z = DX['obs'][sel_, cam].float()*1e-3; pose = DX['obs_pose'][sel_, cam]; cp, cR = pose[:, :3], pose[:, 3:].view(N, 3, 3)
     if 'uv' not in CV:
         v, u = torch.meshgrid(torch.arange(H, device=dev), torch.arange(W, device=dev), indexing='ij')
         CV['uv'] = torch.stack([(u+.5-W/2)/f, -(v+.5-H/2)/f], -1).view(-1, 2)   # planar depth, row 0 = top (scratchpad left/cv/check_proj.py)
@@ -1968,12 +2326,17 @@ def cv_step(env, k):
     blended into the live estimate (dm, thm) with gain per frame"""
     CV = getattr(env, 'x_cv', None)
     if CV is None: return
-    h = env.x_hold['stand']; DX = env.x_depth; C = CV['cfg']
+    h = env.x_hold['stand']; DX = env.x_depth; C = CV['cfg']; E = getattr(env, 'x_cvest', None) or h   # (12-02) the CV's own estimate when separate (wcv privileged)
     new = (DX['nren'] != CV['seen']) & (k >= CV['k0']) & (k < CV['k1']) & (DX['nren'] > DX['lat'])
     CV['seen'] = DX['nren'].clone()
     if not bool(new.any()): return
     if C.get('mode', 'ideal') == 'icp':   # the image-based ICP above (on the sim's 96 x 72 depth: too noisy at 25-35 cm, pipette at the image edge until ~2.3 s)
-        d1, t1, nin = cv_measure(env, h['dm'], h['thm'])
+        ix_ = new.nonzero().squeeze(-1); d1, t1, nin = E['dm'].clone(), E['thm'].clone(), torch.zeros(env.num_envs, device=env.device)
+        d1[ix_], t1[ix_], nin[ix_] = cv_measure(env, E['dm'][ix_], E['thm'][ix_], ids=ix_)
+        if C.get('axial', 'fit') == 'prior':   # (12-02, wcv) the wrist camera sees only a stretch of the pipette: the fit slides ALONG it (19 mm p50 vs
+            # 2.8 mm across, 1-1.5 deg yaw with a calibrated mount); keep the estimate's position along the measured axis, update yaw + the lateral offset
+            ax = CV['ax0']; ca, sa = torch.cos(t1), torch.sin(t1); e1 = torch.stack([ca*ax[0]-sa*ax[1], sa*ax[0]+ca*ax[1]], -1)
+            dd = d1-E['dm']; d1 = E['dm']+dd-(dd*e1).sum(1, keepdim=True)*e1
         ok = new & (nin >= float(C.get('n_min', 25)))
         ok &= ((d1-h['dm0']).norm(dim=1) < float(C.get('max_mm', 40.))*1e-3) & ((t1-h['thm0']).abs() < math.radians(float(C.get('max_deg', 10.))))
     else:   # 'ideal' (default): a wrist-camera pipette detector with a real CV's accuracy (per-episode bias + per-frame noise), measuring only when
@@ -1983,7 +2346,7 @@ def cv_step(env, k):
         d1 = h['d']+h['cvb']+float(C.get('noise_mm', 1.5))*1e-3*torch.randn(h['d'].shape, device=env.device, generator=g_)
         t1 = h['th']+h['cvbt']+math.radians(float(C.get('noise_deg', .7)))*torch.randn(h['th'].shape, device=env.device, generator=g_)
     g = float(C.get('gain', .3))
-    h['dm'] = torch.where(ok[:, None], h['dm']+g*(d1-h['dm']), h['dm']); h['thm'] = torch.where(ok, h['thm']+g*(t1-h['thm']), h['thm'])
+    E['dm'] = torch.where(ok[:, None], E['dm']+g*(d1-E['dm']), E['dm']); E['thm'] = torch.where(ok, E['thm']+g*(t1-E['thm']), E['thm'])
     CV['nin'] = torch.where(new, nin, CV['nin']); CV['nupd'] += ok.long()
 
 

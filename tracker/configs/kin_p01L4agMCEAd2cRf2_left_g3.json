@@ -1,0 +1,456 @@
+{
+ "task": "../../tasks/task_p01L4vtec_left_take4",
+ "out": "../runs/kin_p01L4agMCEAd2cRf2_left_g3",
+ "num_envs": 4096,
+ "max_env_steps": 1500000000.0,
+ "wall_hours": 36.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": {
+  "kp_g1": [
+   0.5,
+   2.0
+  ],
+  "kv_g1": [
+   0.7,
+   1.4
+  ],
+  "kv_g1_x_sqrt_kp": [
+   0.95,
+   1.4
+  ],
+  "arm_delay_ticks": [
+   3,
+   5
+  ],
+  "arm_tau_j34": [
+   0.025,
+   0.05
+  ],
+  "arm_tau_other": [
+   0.18,
+   0.32
+  ],
+  "arm_ff_j34": [
+   0.85,
+   1.0
+  ],
+  "arm_ff_other": [
+   0.58,
+   0.75
+  ],
+  "joint_offset_g1": 0.01,
+  "kp_hand": [
+   0.75,
+   1.25
+  ],
+  "kv_hand": [
+   0.75,
+   1.25
+  ],
+  "frictionloss_hand": [
+   0.008,
+   0.04
+  ],
+  "joint_offset_hand": 0.02,
+  "friction_hand_object": [
+   0.4,
+   2.3333
+  ],
+  "torsion_hand_object": [
+   0.005,
+   0.15
+  ],
+  "friction_pipette_tube": [
+   0.7,
+   1.3
+  ],
+  "object_mass": [
+   0.8,
+   1.2
+  ],
+  "pipette_diameter": [
+   0.9,
+   1.1
+  ]
+ },
+ "init_std": 0.1,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 60,
+   "stand_yaw_deg": 20,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 10,
+   "meas_yaw_deg": 3,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 2.0,
+   "table_tilt_deg": [
+    2.5,
+    1.0
+   ],
+   "meas_refine": {
+    "at_s": 2.2,
+    "blend_s": 0.3,
+    "xy_mm": 3,
+    "yaw_deg": 1
+   },
+   "grip": {
+    "axis_mm": 15,
+    "roll_deg": 10
+   }
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.0,
+   "elbow_height": 0.0,
+   "joint_margin": 0.0,
+   "finger_jerk": 0.0,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 0.0,
+   "goal": 100.0,
+   "smooth": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 3.48,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 3.48,
+   "radial_from_s": 3.48,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 5.23,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "to_s": 5.0
+  },
+  "term_relax": {
+   "from_s": 3.28,
+   "to_s": 10.74,
+   "drop_dist_m": 0.16,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 4.73
+  },
+  "min_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 3.12
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.43,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "goal": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "held_dist_m": 0.14,
+   "lift_min_m": 0.05,
+   "inhand_pos_sigma_mm": [
+    10.0,
+    30.0,
+    100.0
+   ],
+   "inhand_rot_sigma_deg": [
+    10.0,
+    30.0
+   ],
+   "upright_sigma_deg": [
+    10.0,
+    45.0
+   ],
+   "grip_sigma_rad": [
+    0.12,
+    0.4,
+    1.0
+   ],
+   "parts": {
+    "inhand": 2.0,
+    "upright": 1.0,
+    "grip": 0.0,
+    "wrist": 1.0,
+    "tips": 0.0,
+    "cgraph": 8.0,
+    "imesh": 4.0
+   },
+   "target": "tracker/grips/p01_left4v_final_v15m.npz",
+   "wrist_pos_sigma_mm": [
+    20.0,
+    60.0
+   ],
+   "wrist_rot_sigma_deg": [
+    15.0,
+    45.0
+   ],
+   "from_s": 5.0,
+   "imesh_kappa": 30.0,
+   "imesh_n_obj": 50,
+   "imesh_sigma_mm": [
+    3.0,
+    10.0,
+    30.0
+   ],
+   "cgraph_pos_sigma_mm": [
+    10.0,
+    30.0,
+    100.0
+   ],
+   "cgraph_rot_sigma_deg": [
+    15.0,
+    45.0,
+    120.0
+   ]
+  },
+  "first_start_s": [
+   3.3,
+   10.74
+  ],
+  "perturb": {
+   "rate_hz": 0.2,
+   "force_n": [
+    2.0,
+    15.0
+   ],
+   "torque_nm": [
+    0.0,
+    0.5
+   ],
+   "dur_s": [
+    0.1,
+    0.4
+   ],
+   "bodies": [
+    "right_wrist"
+   ],
+   "start_delay_s": 0.5,
+   "scale": 1.0
+  },
+  "finger_speed_cap": 2.0
+ },
+ "seed": 207,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 1.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.1,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 0.6,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": [
+   200000000.0,
+   500000000.0
+  ],
+  "fine_ramp_steps": null
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "(12-03) kin_p01L4agMCEAd2cRf2_left_g3 (user: \"the final grip is too fast\" -> the grip is Rf5's own closing right after the 3.3 s handoff, p99 5.3 / max 12 rad/s vs the human demo p99 1.65 / max 2.7; lowering the cap without retraining: 2.5 rad/s 70 %, 2.0 rad/s 54 % held; the planner-closes-slowly variant wcvE trained a poor student (38 % at it 412) -> user: fine-tune Rf5 slower, then train the student): Rf5 with a 2 rad/s finger command rate limit, warm from Rf5 model_1200095232 (+ amp; the checkpoint every wcv expert used), +3e8 steps on SD1 GPUs 5 + 7. | parent: (12-02) kin_p01L4agMCEAd2cRf5_left_g3 (user: \"the gripping is a bit too fast and abrupt, could you slow down a bit?\", picked 5 rad/s): kin_p01L4agMCEAd2cR_left_g3 with a finger command rate limit of 5 rad/s per joint (extras.finger_speed_cap, vega_extras.arm_command, every physics step; deployable as the same limiter in the hand stream). Ad2cR closed the grasp at 12-13 rad/s right after the 3.3 s handoff (reference ~1 rad/s); the cap applied without retraining cost 58 -> 48 / 64 held, so the teacher is fine-tuned under it. Everything else as Ad2cR (starts from 3.3 s, DR + pushes + placement + refined estimate + grip location). Warm from Ad2cR model_1100021760 (final). | parent: (12-02) kin_p01L4agMCEAd2cR_left_g3 = teacher for the handoff student (user picked \"Refine + teacher fine-tune\" and: \"for teacher, I think some variation of the initial pipette location and initial hand grip location on the pipette could be randomized\"): kin_p01L4agMCEAd2c_left_g3 (DR + pushes, star",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4agMCEAd2cRf2_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "amp_finger_rel",
+   "amp_goal_only",
+   "amp_no_wrist",
+   "contact_graph",
+   "cut1074",
+   "dr",
+   "ejector",
+   "finetune",
+   "finger_speed_cap",
+   "finger_speed_cap_2",
+   "grip_rand",
+   "handoff",
+   "interaction_mesh",
+   "left",
+   "meas_refine",
+   "placement",
+   "std_cap",
+   "teacher"
+  ]
+ },
+ "reward_print_every": 10,
+ "amp": {
+  "demo": "../left_data/amp_demo_left_restvw.npz",
+  "w": 30.0,
+  "lr": 0.0001,
+  "hidden": [
+   512,
+   256
+  ],
+  "gp": 20.0,
+  "logit_reg": 0.05,
+  "wd": 0.0001,
+  "updates": 2,
+  "batch": 4096,
+  "buffer": 524288,
+  "until_s": null,
+  "demo_noise": 0.1,
+  "reward": "logit",
+  "reward_max": 1.5,
+  "features": [
+   "r_thumb_cmc_flex",
+   "r_thumb_cmc_abd",
+   "r_thumb_mcp",
+   "r_thumb_ip",
+   "r_index_finger_mcp_flex",
+   "r_index_finger_mcp_abd",
+   "r_index_finger_pip",
+   "r_index_finger_dip",
+   "r_middle_finger_mcp_flex",
+   "r_middle_finger_mcp_abd",
+   "r_middle_finger_pip",
+   "r_middle_finger_dip",
+   "r_ring_finger_mcp_flex",
+   "r_ring_finger_mcp_abd",
+   "r_ring_finger_pip",
+   "r_ring_finger_dip",
+   "r_pinky_mcp_flex",
+   "r_pinky_mcp_abd",
+   "r_pinky_pip",
+   "r_pinky_dip",
+   "r_thumb_cmc_flex_vel",
+   "r_thumb_cmc_abd_vel",
+   "r_thumb_mcp_vel",
+   "r_thumb_ip_vel",
+   "r_index_finger_mcp_flex_vel",
+   "r_index_finger_mcp_abd_vel",
+   "r_index_finger_pip_vel",
+   "r_index_finger_dip_vel",
+   "r_middle_finger_mcp_flex_vel",
+   "r_middle_finger_mcp_abd_vel",
+   "r_middle_finger_pip_vel",
+   "r_middle_finger_dip_vel",
+   "r_ring_finger_mcp_flex_vel",
+   "r_ring_finger_mcp_abd_vel",
+   "r_ring_finger_pip_vel",
+   "r_ring_finger_dip_vel",
+   "r_pinky_mcp_flex_vel",
+   "r_pinky_mcp_abd_vel",
+   "r_pinky_pip_vel",
+   "r_pinky_dip_vel",
+   "pip_dx_h",
+   "pip_dy_h",
+   "pip_dz_h",
+   "pip_drz_x",
+   "pip_drz_y",
+   "pip_drz_z"
+  ],
+  "finger_rel": true
+ },
+ "max_action_std": 0.5,
+ "nonfinite_per_1e8": 200
+}

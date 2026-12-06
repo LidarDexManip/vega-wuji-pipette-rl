@@ -29,6 +29,8 @@ p.add_argument('--no-dr', action='store_true'); p.add_argument('--perturb', acti
 p.add_argument('--voc', type=float, help='virtual object controller scale (tracker env; zero-residual checks)')
 p.add_argument('--pen-allow', type=float, help='(11-24) tracker env: penetration allowance fraction of the config\'s tracker.pen_curriculum (1 = full); default none = true contacts');
 p.add_argument('--start-frame', type=int, default=0); p.add_argument('--dump-worlds', type=Path, help='per-world outcome + DR draws (npz)');
+p.add_argument('--dr-set', nargs='+', default=[], metavar='KEY=JSON', help='(12-03) override dr entries, e.g. arm_tau_other=[0.4,0.4] (real Vega-U arm lag tests)')
+p.add_argument('--arm-trace', action='store_true', help='(12-03) with --dump-worlds: also save the active arm\'s streamed target (before the lag model) and joint position per control step')
 p.add_argument('--depth-ablate', choices=['zero', 'freeze', 'shuffle', 'shuffle_pre', 'shuffle_post'], help='(12-02) depth student, test time: zero = all '
                'pixels invalid; freeze = the first image forever; shuffle = each world sees another world\'s camera stream; shuffle_pre / shuffle_post = only '
                'before / after --ablate-split'); p.add_argument('--ablate-split', type=int, default=330)
@@ -43,6 +45,9 @@ task = (a0.task or rel(C['task'])).resolve()
 if a0.mount_rand is not None and (C.get('extras') or {}).get('student', {}).get('depth'):
     C['extras']['student']['depth']['mount_rand'] = ({'xyz_mm': [a0.mount_rand[0]]*3, 'rpy_deg': [a0.mount_rand[1]]*3} if any(a0.mount_rand) else None)
 dr = None if a0.no_dr else (C.get('dr') if isinstance(C.get('dr'), dict) or C.get('dr') is None else json.loads(rel(C['dr']).read_text()))
+if a0.dr_set:
+    dr = dict(dr or {})
+    for kv_ in a0.dr_set: k_, v_ = kv_.split('=', 1); dr[k_] = json.loads(v_); print('dr override', k_, '=', dr[k_], flush=True)
 ex = {k_: v_ for k_, v_ in C.get('extras', {}).items() if a0.perturb or k_ != 'perturb'}
 if a0.no_holder and ex.get('holder'): ex['holder'] = {**ex['holder'], 'stand_xy_mm': 0, 'stand_yaw_deg': 0, 'meas_xy_mm': 0, 'meas_yaw_deg': 0}
 r = np.load(task/'reference.npz'); t = r['timestamps']; nfr = len(t); N = a0.n
@@ -98,6 +103,8 @@ dev = env.device; m = env.mjm
 env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), frames=torch.full((N,), a0.start_frame, dtype=torch.long, device=dev)); env._launch(env.g_kin); env.obs = env._observe()
 if env.obs_mode == 'deployable': env._observe_deployable()
 steps = (nfr-1-a0.start_frame)//env.frame_step
+_W = getattr(env, 'x_wcv', None)   # (12-02) wcv time warp: the slowed reference clock needs extra control steps (the loop stops when every world is at the end)
+if _W is not None and _W.get('wk') is not None: steps += int(math.ceil(max(0, _W['wk']-a0.start_frame)*(1./_W['wrate']-1.)/env.frame_step))+2
 tj = json.loads((task/'task.json').read_text()); hold_from = float(tj['pickup']['hold_from_s']); k_hold = int(np.searchsorted(t, hold_from))
 z_rest = float(np.asarray(r['pipette_rest'])[2, 3]); th_site = m.site('right_thumb_tip').id
 import mujoco
@@ -106,7 +113,13 @@ th_ref = dk.xmat[ob].reshape(3, 3).T@(dk.site_xpos[th_site]-dk.xpos[ob])
 sx = env.wp.to_torch(env.d.site_xpos)
 first_fail = torch.full((N,), -1, dtype=torch.long, device=dev); fail_reason = torch.zeros(N, 2, dtype=torch.long, device=dev)
 zmax = torch.zeros(N, device=dev); inhand_max = torch.zeros(N, device=dev); hold_drift = torch.zeros(N, device=dev); rel_hold0 = None
+c_np = lambda x: x.detach().cpu().numpy().copy()
+TR_ = None
+if a0.arm_trace:   # (12-03) active arm (the first arm prefix of active_sides; relabelled L4 scene: R_arm = physical left)
+    tr_side = (C['extras'].get('active_sides') or ['right'])[0]; tr_pre = 'R_arm_j' if tr_side == 'right' else 'L_arm_j'; tr_ia = env.x_arm.tolist()
+    tr_ai = [env.action_names.index(f'{tr_pre}{j}') for j in range(1, 8)]; TR_ = {'pos': [tr_ia.index(i_) for i_ in tr_ai], 'qi': env.aq[tr_ai], 'c': [], 'q': [], 'k': []}
 for i in range(steps):
+    if i > 0 and bool((env.frame >= nfr-1).all()): break
     with torch.inference_mode():
         act = policy().clamp(-1, 1) if policy is not None else torch.zeros(N, env.nu, device=dev)
         if a0.handoff_frame is not None: act = torch.where((env.frame < a0.handoff_frame)[:, None], torch.zeros_like(act), act)   # (12-02) scripted approach
@@ -116,6 +129,7 @@ for i in range(steps):
     W, O = env._poses('right'); zmax = torch.maximum(zmax, O[:, 2, 3]-z_rest)
     loc = E.rinv(W)@O; rr = env.rel_ref['right'][k]; ie = (loc[:, :3, 3]-rr[:, :3, 3]).norm(dim=-1)
     inhand_max = torch.where(first_fail < 0, torch.maximum(inhand_max, ie), inhand_max)
+    if TR_ is not None: TR_['c'].append(c_np(env.x_tickq[:, TR_['pos']])); TR_['q'].append(c_np(env.qpos[:, TR_['qi']])); TR_['k'].append(c_np(k))
     if int(k[0]) >= k_hold:
         if rel_hold0 is None: rel_hold0 = loc.clone()
         hold_drift = torch.maximum(hold_drift, (loc[:, :3, 3]-rel_hold0[:, :3, 3]).norm(dim=-1))
@@ -153,5 +167,8 @@ if a0.dump_worlds:   # (11-15) per-world outcome and randomisation draws (dr_vec
     np.savez(a0.dump_worlds, end_ok=end_ok, hold=hold_ & end_ok, first_fail=ff, reason=fr, dr_vec=c(env.dr_vec) if env.dr_on else np.zeros((N, 1)),
              place_d=c(h_['d']) if h_ else np.zeros((N, 2)), place_th=c(h_['th']) if h_ else np.zeros(N), meas_d=c(h_['dm']) if h_ else np.zeros((N, 2)),
              inhand_mm=c(ipe)*1e3, inhand_deg=np.degrees(c(iae)), tilt_deg=c(tilt), lift_mm=c(zmax)*1e3, inhand_err_max_mm=c(inhand_max)*1e3, nu=env.nu, action_names=np.array(env.action_names), **goal_,
-             **({'torsion_m': c(env.x_tors)} if getattr(env, 'x_tors_rng', None) is not None else {}))   # (12-01) per-world torsion draw (dr.torsion_hand_object [lo, hi])
+             **({'torsion_m': c(env.x_tors)} if getattr(env, 'x_tors_rng', None) is not None else {}),   # (12-01) per-world torsion draw (dr.torsion_hand_object [lo, hi])
+             **({'arm_cmd_t': np.array(TR_['c']), 'arm_q_t': np.array(TR_['q']), 'arm_k_t': np.array(TR_['k'])} if TR_ is not None else {}),
+             **({'lag_d': c(env.x_lag['d']), 'lag_tau': c(env.x_lag['tau']), 'lag_alpha': c(env.x_lag['alpha'])} if getattr(env, 'x_lag', None) is not None else {}),
+             **({'wcv_pert': c(env.x_wcv['pert'])} if getattr(env, 'x_wcv', None) is not None else {}), **({'cv_d': c(env.x_cvest['dm']), 'cv_th': c(env.x_cvest['thm'])} if getattr(env, 'x_cvest', None) is not None else {}))   # (12-02) wcv start hand offset (dx, dy, dz m, dyaw rad)
 if a0.out: a0.out.parent.mkdir(parents=True, exist_ok=True); a0.out.write_text(json.dumps(res, indent=1)+'\n')
