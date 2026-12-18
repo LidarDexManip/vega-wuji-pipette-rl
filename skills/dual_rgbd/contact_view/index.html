@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact-type timeline of the 11 reference clips</title>
+<meta name="claude:search" content="Contact type timeline for the 11 retargeted pipette clips of the dual RGB-D dataset: per hand link and 20 ms step, stick, slow slip or slide, with rolling and spin tracks, an overview table across episodes and a 3D view the mouse can orbit, with the convex polyhedron of the contact points and its volume over time.">
+<style>
+:root{
+  --bg:#fcfcfb; --panel:#f5f4f0; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781; --grid:#e1e0d9; --none:#eeede8;
+  --stick:#2a78d6; --slide:#eb6834; --roll:#1baf7a; --spin:#52514e; --hull:#7a4fc9; --sel:#e9f1fb;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif; --mono:ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#1a1a19; --panel:#232321; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781; --grid:#2c2c2a; --none:#2a2a28; --stick:#3987e5; --slide:#d95926; --roll:#199e70; --spin:#c3c2b7; --hull:#a98be8; --sel:#1f2b3a; color-scheme:dark; }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 56px;display:flex;flex-direction:column;gap:22px}
+h1{font-size:26px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:16px;font-weight:600;margin:0 0 8px}
+p{margin:0;max-width:78ch;color:var(--ink2)}
+code{font-family:var(--mono);font-size:.9em}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13.5px;color:var(--ink2)}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{display:inline-block;width:26px;height:12px;border-radius:2px}
+.sw.t{height:5px}
+.near{background:transparent;outline:1.5px solid var(--ink2);outline-offset:-1.5px}
+.hatch{background:repeating-linear-gradient(135deg,var(--slide) 0 2px,var(--none) 2px 5px)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 10px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{font-weight:500;color:var(--muted);font-size:12px}
+th:first-child,td:first-child{text-align:left}
+td.st,th.l,td.l{text-align:left}
+#eps tbody tr{cursor:pointer}
+#eps tbody tr:hover{background:var(--panel)}
+#eps tbody tr.on{background:var(--sel)}
+#eps tbody tr.on td:first-child{font-weight:600}
+#eps .bar{padding:5px 5px}
+.mb{display:flex;width:54px;height:12px;border-radius:2px;overflow:hidden;background:var(--none);gap:0}
+.mb i{display:block;height:100%}
+.mb i.s1{background:var(--stick)} .mb i.s2{background:repeating-linear-gradient(135deg,var(--slide) 0 2px,var(--none) 2px 5px)} .mb i.s3{background:var(--slide)}
+.stage{position:relative;border:1px solid var(--grid);border-radius:8px;overflow:hidden;background:#fff;height:min(62vh,540px);min-height:320px}
+.stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.stage .msg{position:absolute;left:10px;bottom:8px;font-size:12.5px;color:#52514e;background:rgba(255,255,255,.85);padding:2px 8px;border-radius:4px}
+.stage .cap{position:absolute;left:10px;top:8px;font-size:13px;color:#0b0b0b;background:rgba(255,255,255,.85);padding:2px 8px;border-radius:4px;font-weight:600}
+.stage button{position:absolute;right:10px;top:8px}
+.stage .opt{color-scheme:light;position:absolute;right:10px;bottom:8px;display:flex;gap:14px;font-size:13px;color:#0b0b0b;background:rgba(255,255,255,.88);padding:4px 10px;border-radius:4px}
+.stage .opt label{display:inline-flex;align-items:center;gap:6px;cursor:pointer} .stage .opt input{accent-color:#7a4fc9;margin:0} .stage .opt input:focus-visible{outline:2px solid #7a4fc9;outline-offset:2px}
+.scrub{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.scrub input{flex:1;accent-color:var(--stick);min-width:160px}
+.scrub output{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:14px;min-width:31ch}
+.chartwrap{position:relative;overflow-x:auto;border:1px solid var(--grid);border-radius:8px;background:var(--bg)}
+svg{display:block;min-width:820px;width:100%;height:auto;font-family:var(--sans)}
+svg text{fill:var(--ink2);font-size:11.5px}
+svg .grp{fill:var(--ink);font-weight:600;font-size:12px}
+svg .ax{fill:var(--muted);font-size:11px;font-family:var(--mono)}
+svg .ph{fill:var(--muted);font-size:11px}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--grid);border-radius:6px;padding:7px 10px;font-size:12.5px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;display:none;color:var(--ink)}
+.tip b{font-weight:600}
+.tip .m{color:var(--ink2);font-family:var(--mono);font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:6px}
+.chip i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:22px}
+ul{margin:0;padding-left:1.2em;color:var(--ink2);max-width:78ch}
+li{margin:3px 0}
+button,select{font:inherit;font-size:13.5px;padding:5px 14px;border-radius:6px;border:1px solid var(--grid);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--stick);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="ttl">Contact-type timeline of the 11 reference clips</h1>
+  <p id="intro">The 11 reference clips (<code>ref.npz</code>, 50 Hz) of the dataset <code>jren313/wuji-pipette-dual-rgbd-retarget</code>. In each frame, every hand link in contact is given one of three contact types from its motion relative to the pipette: sticking, slow slip or sliding. This is kinematics only, with no forces. Directions are in the frame of the robot's left hand. The recordings show a right hand, so the rotation you see in the video goes the other way.</p>
+</header>
+
+<div class="legend" aria-label="Legend">
+  <span><i class="sw" style="background:var(--none);outline:1px solid var(--grid)"></i>No contact</span>
+  <span><i class="sw near"></i>Near (gap 1–5 mm)</span>
+  <span><i class="sw" style="background:var(--stick)"></i>Sticking (slip &lt; 5 mm/s)</span>
+  <span><i class="sw hatch"></i>Slow slip (5–20 mm/s)</span>
+  <span><i class="sw" style="background:var(--slide)"></i>Sliding (≥ 20 mm/s)</span>
+  <span><i class="sw t" style="background:var(--roll)"></i>Rolling ≥ 35°/s (upper thin track)</span>
+  <span><i class="sw t" style="background:var(--spin)"></i>Spin about the contact normal ≥ 35°/s (lower thin track)</span>
+  <span id="lgpoly" hidden><i class="sw" style="background:color-mix(in srgb,var(--hull) 35%,transparent);outline:1.5px solid var(--hull);outline-offset:-1.5px"></i>Contact polyhedron (3D view)</span>
+</div>
+
+<section>
+  <h2>Overview: share of time in each contact type during the motion phase, per clip and finger</h2>
+  <div class="tablewrap"><table id="eps"></table></div>
+  <p style="margin-top:8px;font-size:13px">Click a row to switch the 3D view and the timeline below. Each finger is represented by whichever of its touching links slips fastest. The shares cover the motion phase only, without the still holds of 0.5 s at the start and 1.5 s at the end. Hover over a bar for the numbers.</p>
+</section>
+
+<section>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D view of the reference motion, with links coloured by contact type"></canvas>
+    <div class="cap" id="cap"></div>
+    <button type="button" id="home">Reset view</button>
+    <div class="opt" id="opt" hidden><label><input type="checkbox" id="opoly" checked>Contact polyhedron</label><label><input type="checkbox" id="otr" checked>See-through hand and pipette</label></div>
+    <div class="msg" id="glmsg">Loading the 3D scene.</div>
+  </div>
+</section>
+
+<div class="scrub">
+  <button type="button" id="play">Play</button>
+  <label for="time">Time</label>
+  <input type="range" id="time" min="0" max="1" step="1" value="0">
+  <output id="tout" for="time"></output>
+  <label for="spd">Speed</label>
+  <select id="spd"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+</div>
+
+<section id="vsec" hidden>
+  <video id="vid" muted playsinline preload="auto" style="width:100%;display:block;border:1px solid var(--grid);border-radius:8px;background:#000"></video>
+  <p id="vnote" style="margin-top:8px;font-size:13px"></p>
+</section>
+
+<div class="chartwrap" id="wrap">
+  <svg id="chart" viewBox="0 0 1100 650" role="img" aria-label="Contact type of each link over time. Below it: the position of the hand along the pipette axis, the rotation of the pipette relative to the hand and, where available, the volume of the contact polyhedron"></svg>
+  <div class="tip" id="tip"></div>
+</div>
+
+<section>
+  <h2 id="rdh">Contacts in this frame</h2>
+  <div class="tablewrap"><table id="readout"></table></div>
+</section>
+
+<section>
+  <h2 id="sumh">Summary per link</h2>
+  <div class="tablewrap"><table id="summary"></table></div>
+</section>
+
+<div class="cols">
+<section>
+  <h2>How it is computed</h2>
+  <ul id="nl">
+    <li>Contact: the smallest distance from the collision shape of the link to the pipette surface is below 1 mm (penetration counts too). A distance of 1–5 mm is marked “near”.</li>
+    <li>The motion of the link relative to the pipette is split up at the contact point. Translation along the surface is slip, rotation about an axis in the contact plane is rolling, and rotation about the contact normal is spin.</li>
+    <li>Speeds are averaged over a 60 ms window centred on the frame. The main band shows slip speed only. Rolling and spin are drawn on the thin tracks.</li>
+    <li>A positive axial component means the link moves along the pipette towards the plunger. A positive rotation means the pipette turns anticlockwise relative to the hand, seen from the plunger end.</li>
+    <li>In the overview table, “palm plate” is the palm body itself. “Palm side” is the palm plate plus the proximal and proximal_abd links of the four fingers (where the heel and the finger-base pads of a human palm would be).</li>
+    <li>Clips marked “new” (the 4 clips of take 1, 12-15) were retargeted again with a palm-plate contact term: in frames where the human palm rests on the pipette, the palm plate of the robot hand is pulled onto the surface. The 7 clips of take 2 are still the old result without that term. The new take 2 result uses the ONiLAB model and is on a separate page. The palm plate mostly touches the lower end of the pipette body, and in the slide-up clips partly the nozzle rod.</li>
+    <li id="npoly" hidden>Contact polyhedron: every link in contact (palm plate + 20 finger links) gives one point, the mean of all its contact points within 1 mm. The polyhedron is the convex hull of these points, and the colour of each vertex is the contact type of that link. The volume has the same definition as the contact volume in the training reward: it is 0 when all points lie on a line or in a plane, and large when the hand surrounds the pipette from several sides. With fewer than 4 points only a triangle or a line is drawn, and the volume counts as 0.</li>
+    <li>proximal_abd is the link after the side-swing (abduction) joint of the proximal segment. It has a collision shape and can also touch the pipette.</li>
+  </ul>
+</section>
+<section>
+  <h2>What to keep in mind</h2>
+  <ul id="nr">
+    <li>Sticking and slow slip cannot be separated cleanly. In the 3.8 s at the end of the same recording where the hand holds the pipette still, the median slip speed of the fingertips is 2.2–3.5 mm/s and the 90th percentile is 5–11 mm/s. A finger that really sticks is therefore marked as slow slip in about a quarter of its frames.</li>
+    <li>Sliding (≥ 20 mm/s) is reliable: during the still hold, the fingertips exceed this speed in only 0–5% of the frames.</li>
+    <li>Retargeting pulls the fingers onto the surface. A finger that lifts to change its place often stays within 1 mm, so it shows up as sliding instead of no contact.</li>
+    <li>Kinematics only: you cannot tell whether a contact carries force.</li>
+    <li>These 11 clips use the old pipette model (<code>_rp</code>), not the ONiLAB model.</li>
+  </ul>
+</section>
+</div>
+</main>
+
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg', svg = $('chart');
+const W = 1100, ML = 150, MR = 18, PW = W-ML-MR, Y0 = 30, PITCH = 30, GAPY = 8;
+const FI = ['thumb','index','middle','ring','pinky'], SEG = ['proximal','proximal_abd','middle','distal'], FN = ['palm'].concat(FI);
+const NAMES = ['No contact','Sticking','Slow slip','Sliding','Near'], CAT = {slide_up:'Slide up', slide_down:'Slide down', rotation_anticlockwise:'Rotation anticlockwise', rotation_clockwise:'Rotation clockwise', regrasp_to_fist:'Regrasp: pinch to fist', regrasp_to_pinch:'Regrasp: fist to pinch', pinch_to_grasp:'Regrasp: pinch to grasp', grasp_to_pinch:'Regrasp: grasp to pinch', regrasp:'Regrasp: pinch to grasp to pinch', whole:'Whole clip'};
+const SHOWS = {'slide up':'Slide up', 'slide down':'Slide down', 'rotation clockwise':'Clockwise', 'rotation anticlockwise':'Anticlockwise'};
+const COL3 = [0xe3c9a8, 0x2a78d6, 0xf3b08c, 0xeb6834, 0x8a8a85];   // none (hand tan), stick, slow slip, slide, near
+let D = null, E = null, TL = null, K = 1, CW = 1, cur = 0, rows = [], hoverRow = -1, geo = null, timer = null, tlCache = {}, poseCache = {}, token = 0;
+const DT = () => D.dt;
+function el(tag, attrs, parent, text){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; (parent||svg).appendChild(e); return e; }
+const xOf = k => ML + k*CW;
+function stateOf(L, k){ const v = L.slip[k]; return v == null ? (L.gap[k] < D.near ? 4 : 0) : v < D.v_stick ? 1 : v < D.v_slide ? 2 : 3; }
+function runs(n, f){ const out = []; let s = 0; for (let k = 1; k <= n; k++){ if (k === n || f(k) !== f(s)){ out.push([s, k, f(s)]); s = k; } } return out; }
+const pct = x => Math.round(100*x)+'%', sgn = (x, n) => (x > 0 ? '+' : '')+x.toFixed(n == null ? 1 : n);
+
+// ---- overview table
+function overview(){
+  let h = '<thead><tr><th>Clip</th><th class="l">Robot left hand</th><th class="l">In the video</th><th>Motion s</th><th>Axial mm</th><th>Rotation °</th>'+FI.concat(['palm','palmside']).map(f => '<th class="l bar">'+(f === 'palm' ? 'palm plate' : f === 'palmside' ? 'palm side' : f)+'</th>').join('')+'</tr></thead><tbody>';
+  D.episodes.forEach((e, i) => {
+    h += '<tr data-i="'+i+'" tabindex="0"><td>'+e.id+(e.tag ? ' <b style="color:'+(e.tag === 'new' ? '#2a78d6' : '#c22f2f')+'">'+e.tag+'</b>' : '')+'</td><td class="l">'+(CAT[e.category]||e.category).replace('Rotation a', 'A').replace('Rotation c', 'C')+'</td><td class="l">'+(SHOWS[e.shows]||e.shows)+'</td><td>'+((e.mot-e.pre)*D.dt).toFixed(1)+'</td><td>'+sgn(e.slide_mm)+'</td><td>'+sgn(e.twist_deg, 0)+'</td>';
+    FI.concat(['palm','palmside']).forEach(f => { const s = e.fing[f]; h += '<td class="bar"><div class="mb" title="'+(f === 'palm' ? 'palm plate' : f === 'palmside' ? 'palm side' : f)+': no contact '+pct(s[0])+', sticking '+pct(s[1])+', slow slip '+pct(s[2])+', sliding '+pct(s[3])+'"><i class="s1" style="width:'+(100*s[1])+'%"></i><i class="s2" style="width:'+(100*s[2])+'%"></i><i class="s3" style="width:'+(100*s[3])+'%"></i></div></td>'; });
+    h += '</tr>'; });
+  $('eps').innerHTML = h+'</tbody>';
+  $('eps').querySelectorAll('tbody tr').forEach(tr => { const go = () => select(+tr.dataset.i); tr.addEventListener('click', go); tr.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); go(); } }); });
+}
+
+// ---- timeline chart
+function buildChart(){
+  svg.textContent = ''; rows = []; CW = PW/K;
+  const defs = el('defs', {}), pat = el('pattern', {id:'hatch', width:5, height:5, patternUnits:'userSpaceOnUse', patternTransform:'rotate(45)'}, defs);
+  el('rect', {width:5, height:5, style:'fill:var(--none)'}, pat); el('rect', {width:2, height:5, style:'fill:var(--slide)'}, pat);
+  let y = Y0;
+  FN.forEach(g => { const ls = (g === 'palm' ? ['palm'] : SEG.map(s => g+' '+s)).filter(n => TL[n] && (n.endsWith('distal') || TL[n].slip.some(v => v != null)));
+    ls.forEach((n, i) => { rows.push({name:n, group:g, part:n === 'palm' ? '' : n.split(' ')[1], y, first:i === 0}); y += PITCH; }); if (ls.length) y += GAPY; });
+  const rowsEnd = y-GAPY, sH = 84, s1 = rowsEnd+34, s2 = s1+sH+34, s3 = s2+sH+34, bot = (E.vol ? s3 : s2)+sH; geo = {s1, s2, sH, bot};
+  svg.setAttribute('viewBox', '0 0 '+W+' '+(bot+44));
+  [[0, E.pre, 'Hold'], [E.pre, E.mot, 'Motion'], [E.mot, K, 'Hold']].forEach(([a, b, t]) => el('text', {x:(xOf(a)+xOf(b))/2, y:16, 'text-anchor':'middle', class:'ph'}, null, t));
+  [E.pre, E.mot].forEach(k => el('line', {x1:xOf(k), x2:xOf(k), y1:6, y2:bot, style:'stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3'}));
+  (E.bad || []).forEach(([a, b]) => el('rect', {x:xOf(a), y:Y0-8, width:Math.max((b-a)*CW, 1.5), height:5, style:'fill:#c22f2f'}));
+  if ((E.bad || []).length) el('text', {x:ML-10, y:Y0-2, 'text-anchor':'end', style:'fill:#c22f2f'}, null, 'poor fit');
+  rows.forEach(r => { const L = TL[r.name];
+    if (r.first) el('text', {x:10, y:r.y+11, class:'grp'}, null, r.group);
+    if (r.part) el('text', {x:ML-10, y:r.y+11, 'text-anchor':'end'}, null, r.part);
+    el('rect', {x:ML, y:r.y, width:PW, height:14, rx:2, style:'fill:var(--none)'});
+    runs(K, k => stateOf(L, k)).forEach(([a, b, s]) => { if (!s) return;
+      if (s === 4){ el('rect', {x:xOf(a)+.6, y:r.y+1, width:Math.max((b-a)*CW-1.2, .8), height:12, rx:1.5, style:'fill:none;stroke:var(--ink2);stroke-width:1.1'}); return; }
+      el('rect', {x:xOf(a), y:r.y, width:Math.max((b-a)*CW, .8), height:14, style: s === 1 ? 'fill:var(--stick)' : s === 3 ? 'fill:var(--slide)' : '', fill: s === 2 ? 'url(#hatch)' : ''}); });
+    runs(K, k => L.roll[k] != null && L.roll[k] >= D.w_rot).forEach(([a, b, s]) => { if (s) el('rect', {x:xOf(a), y:r.y+16, width:Math.max((b-a)*CW, .8), height:4, style:'fill:var(--roll)'}); });
+    runs(K, k => L.spin[k] != null && L.spin[k] >= D.w_rot).forEach(([a, b, s]) => { if (s) el('rect', {x:xOf(a), y:r.y+21, width:Math.max((b-a)*CW, .8), height:4, style:'fill:var(--spin)'}); });
+  });
+  const line = (arr, top, title, zero) => { let lo = Math.min(...arr), hi = Math.max(...arr); if (zero){ lo = 0; hi = Math.max(hi, 5)*1.08; } else { if (hi-lo < 10){ const c = (hi+lo)/2; lo = c-5; hi = c+5; } const pad = (hi-lo)*.08; lo -= pad; hi += pad; } const yS = v => top+sH-(v-lo)/(hi-lo)*sH;
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => (hi-lo)/s <= 4.5) || 1000;
+    for (let v = Math.ceil(lo/step)*step; v <= hi; v += step){ el('line', {x1:ML, x2:ML+PW, y1:yS(v), y2:yS(v), style:'stroke:var(--grid);stroke-width:1'}); el('text', {x:ML-10, y:yS(v)+4, 'text-anchor':'end', class:'ax'}, null, v); }
+    el('text', {x:10, y:top-10, class:'grp'}, null, title);
+    el('polyline', {points:arr.map((v, k) => (xOf(k)+CW/2).toFixed(1)+','+yS(v).toFixed(1)).join(' '), style:'fill:none;stroke:var('+(zero ? '--hull' : '--ink')+');stroke-width:2;stroke-linejoin:round'}); return yS; };
+  geo.y1 = line(E.s_ax, s1, 'Hand position along the pipette axis (mm from the start, positive = towards the plunger)'); geo.y2 = line(E.tw, s2, 'Pipette rotation relative to the hand (°, positive = anticlockwise)'); if (E.vol) geo.y3 = line(E.vol, s3, 'Volume of the contact polyhedron (cm³, 0 with fewer than 4 contact points)', true);
+  const T = K*D.dt, lab = T > 14 ? 2 : 1;
+  for (let t = 0; t <= T+1e-6; t += 0.5){ const x = xOf(t/D.dt), whole = Math.abs(t-Math.round(t)) < 1e-6; el('line', {x1:x, x2:x, y1:bot, y2:bot+(whole ? 6 : 3), style:'stroke:var(--muted);stroke-width:1'}); if (whole && Math.round(t) % lab === 0) el('text', {x, y:bot+19, 'text-anchor':'middle', class:'ax'}, null, t.toFixed(0)); }
+  el('text', {x:ML+PW, y:bot+36, 'text-anchor':'end', class:'ax'}, null, 'Time s');
+  geo.cl = el('line', {y1:Y0-8, y2:bot, style:'stroke:var(--ink);stroke-width:1.2'});
+  geo.c1 = el('circle', {r:4.5, style:'fill:var(--ink);stroke:var(--bg);stroke-width:2'}); geo.c2 = el('circle', {r:4.5, style:'fill:var(--ink);stroke:var(--bg);stroke-width:2'});
+  if (E.vol) geo.c3 = el('circle', {r:4.5, style:'fill:var(--hull);stroke:var(--bg);stroke-width:2'});
+  const hit = el('rect', {x:ML, y:Y0-8, width:PW, height:bot-Y0+8, fill:'transparent', style:'cursor:crosshair'});
+  hit.addEventListener('pointermove', onMove); hit.addEventListener('pointerdown', onMove); hit.addEventListener('pointerleave', () => { hoverRow = -1; tip.style.display = 'none'; });
+}
+const tip = $('tip'), wrap = $('wrap'), range = $('time');
+function onMove(ev){
+  if (ev.type === 'pointerdown') stopPlay();
+  const r = svg.getBoundingClientRect(), sc = W/r.width, x = (ev.clientX-r.left)*sc, y = (ev.clientY-r.top)*sc;
+  hoverRow = rows.findIndex(o => y >= o.y-3 && y < o.y+PITCH-3);
+  if (!timer) setCur(Math.max(0, Math.min(K-1, Math.floor((x-ML)/CW))));
+  const wr = wrap.getBoundingClientRect(); let tx = ev.clientX-wr.left+wrap.scrollLeft+14, ty = ev.clientY-wr.top+14;
+  tip.innerHTML = tipHtml(); tip.style.display = 'block';
+  if (tx+tip.offsetWidth > wrap.scrollLeft+wr.width-6) tx -= tip.offsetWidth+28;
+  tip.style.left = tx+'px'; tip.style.top = ty+'px';
+}
+function chip(s){ if (s === 4) return '<span class="chip"><i class="near"></i>'+NAMES[4]+'</span>'; const bg = s === 1 ? 'background:var(--stick)' : s === 3 ? 'background:var(--slide)' : s === 2 ? '' : 'background:var(--none);outline:1px solid var(--grid)'; return '<span class="chip"><i class="'+(s === 2 ? 'hatch' : '')+'" style="'+bg+'"></i>'+NAMES[s]+'</span>'; }
+function extra(L, k){ const a = []; if (L.roll[k] != null && L.roll[k] >= D.w_rot) a.push('rolling'); if (L.spin[k] != null && L.spin[k] >= D.w_rot) a.push('spin'); return a.length ? ' + '+a.join(' + ') : ''; }
+function tipHtml(){
+  const t = (cur*D.dt).toFixed(2); if (hoverRow < 0) return '<b>'+t+' s</b><br><span class="m">axial '+sgn(E.s_ax[cur])+' mm · rotation '+sgn(E.tw[cur])+'°'+(E.vol ? ' · polyhedron '+E.vol[cur].toFixed(1)+' cm³' : '')+'</span>';
+  const r = rows[hoverRow], L = TL[r.name], s = stateOf(L, cur);
+  let h = '<b>'+t+' s · '+r.name+'</b><br>'+chip(s)+extra(L, cur);
+  if (s && s !== 4) h += '<br><span class="m">slip '+L.slip[cur].toFixed(1)+' mm/s (axial '+sgn(L.ax[cur])+')<br>rolling '+L.roll[cur]+'°/s · spin '+L.spin[cur]+'°/s<br>gap '+L.gap[cur].toFixed(1)+' mm</span>';
+  else h += '<br><span class="m">gap '+(L.gap[cur] >= 30 ? '≥ 30' : L.gap[cur].toFixed(1))+' mm</span>';
+  return h;
+}
+function setCur(k){
+  cur = k; range.value = k; if (!TL) return; if (vsrc() && vid.getAttribute('src') !== vsrc()) vid.src = vsrc(); syncV();
+  const x = xOf(k)+CW/2; geo.cl.setAttribute('x1', x); geo.cl.setAttribute('x2', x); geo.c1.setAttribute('cx', x); geo.c1.setAttribute('cy', geo.y1(E.s_ax[k])); geo.c2.setAttribute('cx', x); geo.c2.setAttribute('cy', geo.y2(E.tw[k])); if (geo.c3){ geo.c3.setAttribute('cx', x); geo.c3.setAttribute('cy', geo.y3(E.vol[k])); }
+  const on = rows.filter(r => { const s = stateOf(TL[r.name], k); return s && s !== 4; }), near = rows.filter(r => stateOf(TL[r.name], k) === 4);
+  const ph = k < E.pre ? 'start hold' : k < E.mot ? 'motion' : 'end hold';
+  $('tout').textContent = (k*D.dt).toFixed(2)+' s · frame '+k+' · '+ph;
+  $('rdh').textContent = 'Contacts in this frame: '+(k*D.dt).toFixed(2)+' s, '+on.length+(on.length === 1 ? ' link' : ' links')+' in contact, '+near.length+' near, axial '+sgn(E.s_ax[k])+' mm, rotation '+sgn(E.tw[k])+'°'+(E.vol ? ', contact polyhedron '+E.vol[k].toFixed(1)+' cm³' : '');
+  let h = '<tr><th>Link</th><th class="l">Type</th><th>Slip mm/s</th><th>Axial part</th><th>Rolling °/s</th><th>Spin °/s</th><th>Gap mm</th><th>Contact point from hook mm</th></tr>';
+  on.forEach(r => { const L = TL[r.name]; h += '<tr><td>'+r.name+'</td><td class="st">'+chip(stateOf(L, k))+extra(L, k)+'</td><td>'+L.slip[k].toFixed(1)+'</td><td>'+sgn(L.ax[k])+'</td><td>'+L.roll[k]+'</td><td>'+L.spin[k]+'</td><td>'+L.gap[k].toFixed(1)+'</td><td>'+sgn(L.pos[k])+'</td></tr>'; });
+  near.forEach(r => { const L = TL[r.name]; h += '<tr><td>'+r.name+'</td><td class="st">'+chip(4)+'</td><td></td><td></td><td></td><td></td><td>'+L.gap[k].toFixed(1)+'</td><td></td></tr>'; });
+  if (!on.length && !near.length) h += '<tr><td colspan="8">No link in contact</td></tr>';
+  $('readout').innerHTML = h; paint();
+}
+function summary(){
+  const a = E.pre, b = E.mot, n = b-a;
+  let h = '<tr><th>Link</th><th>No contact</th><th>Near</th><th>Sticking</th><th>Slow slip</th><th>Sliding</th><th>With rolling</th><th>With spin</th><th>Net axial slip mm</th><th>Slip path mm</th></tr>';
+  rows.forEach(r => { const L = TL[r.name], c = [0, 0, 0, 0, 0]; let ro = 0, sp = 0, ax = 0, pa = 0;
+    for (let k = a; k < b; k++){ c[stateOf(L, k)]++; if (L.roll[k] != null && L.roll[k] >= D.w_rot) ro++; if (L.spin[k] != null && L.spin[k] >= D.w_rot) sp++; if (L.ax[k] != null){ ax += L.ax[k]*D.dt; pa += L.slip[k]*D.dt; } }
+    const p = v => Math.round(100*v/n)+'%';
+    h += '<tr><td>'+r.name+'</td><td>'+p(c[0])+'</td><td>'+p(c[4])+'</td><td>'+p(c[1])+'</td><td>'+p(c[2])+'</td><td>'+p(c[3])+'</td><td>'+p(ro)+'</td><td>'+p(sp)+'</td><td>'+sgn(ax)+'</td><td>'+pa.toFixed(0)+'</td></tr>'; });
+  $('summary').innerHTML = h; $('sumh').textContent = 'Summary per link: '+E.id+', share of the motion phase ('+(n*D.dt).toFixed(1)+' s)';
+}
+const playB = $('play'), vid = $('vid');
+// ---- overlay video (optional): follows the time slider; while playing it runs by itself and is only pulled back when it drifts
+function vsrc(){ return (E && E.video) || (D.page && D.page.video) || ''; }   // a clip's own overlay video (pages with several takes), else the page's
+function syncV(){
+  if (!vsrc() || vid.readyState < 1) return;
+  const t = Math.min((E.frames[1]-1)/D.page.video_fps, E.frames[0]/D.page.video_fps+Math.max(0, cur-E.pre)*D.dt)+.005, run = timer && cur >= E.pre && cur < E.mot-2;
+  if (run){ vid.playbackRate = +$('spd').value; if (Math.abs(vid.currentTime-t) > .25*Math.max(1, vid.playbackRate)) vid.currentTime = t; if (vid.paused) vid.play().catch(() => {}); }
+  else { if (!vid.paused) vid.pause(); if (Math.abs(vid.currentTime-t) > .012) vid.currentTime = t; }
+}
+vid.addEventListener('loadedmetadata', () => { if (TL) syncV(); });
+function page(){ const p = D.page; if (!p) return; document.title = p.title; $('ttl').textContent = p.title; $('intro').innerHTML = p.intro;
+  [...$('nl').children].slice(4).forEach(x => { if (!x.textContent.startsWith('proximal_abd') && x.id !== 'npoly') x.remove(); }); (p.left || []).forEach(t => { const li = document.createElement('li'); li.innerHTML = t; $('nl').append(li); });
+  $('nr').innerHTML = (p.right || []).map(t => '<li>'+t+'</li>').join('');
+  if (p.video || D.episodes.some(e => e.video)){ $('vsec').hidden = false; $('vnote').textContent = p.video_note || ''; } }
+function stopPlay(){ if (timer){ cancelAnimationFrame(timer); timer = null; playB.textContent = 'Play'; vid.pause(); } }
+playB.addEventListener('click', () => { if (timer){ stopPlay(); return; } if (!TL) return; playB.textContent = 'Pause'; if (cur >= K-1) setCur(0); let f = cur, last = performance.now();
+  const tick = now => { f += (now-last)/1000/D.dt*(+$('spd').value); last = now; if (f >= K-1){ setCur(K-1); stopPlay(); return; } hoverRow = -1; tip.style.display = 'none'; if (Math.floor(f) !== cur) setCur(Math.floor(f)); timer = requestAnimationFrame(tick); }; timer = requestAnimationFrame(tick); });
+range.addEventListener('input', () => { stopPlay(); hoverRow = -1; tip.style.display = 'none'; setCur(+range.value); });
+document.addEventListener('keydown', ev => { if (ev.target.tagName === 'SELECT' || ev.target.tagName === 'TR' || !TL) return; if (ev.key === 'ArrowRight' && ev.target !== range){ stopPlay(); setCur(Math.min(K-1, cur+1)); } else if (ev.key === 'ArrowLeft' && ev.target !== range){ stopPlay(); setCur(Math.max(0, cur-1)); } });
+
+// ---- 3D stage: left drag rotates, right drag (or Shift + drag) moves, wheel zooms
+const gl = $('gl'), stage = $('stage'), msg = $('glmsg');
+let R3 = null, scene, cam, ctl, groups = [], pose = null, mats = {}, pending = false, built = false, poly = null, hull = null, polyCache = {};
+function init3(){
+  R3 = new THREE.WebGLRenderer({ canvas: gl, antialias: true }); R3.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R3.setClearColor(0xffffff, 1);
+  scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 2, 0.01, 20); cam.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa0a6, 1.5)); const light = new THREE.DirectionalLight(0xffffff, 1.8); cam.add(light); light.position.set(0.3, 0.5, 1); scene.add(cam);
+  ctl = new OrbitControls(cam, gl); ctl.enableDamping = false; ctl.zoomToCursor = true; ctl.minDistance = 0.05; ctl.maxDistance = 4; ctl.addEventListener('change', render);
+  new ResizeObserver(size).observe(stage);
+}
+function size(){ if (!R3) return; const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; R3.setSize(w, h, false); cam.aspect = w/h; cam.updateProjectionMatrix(); render(); }
+function render(){ if (R3 && !pending){ pending = true; requestAnimationFrame(() => { pending = false; R3.render(scene, cam); }); } }
+function home(){ if (!E || !ctl) return; const c = new THREE.Vector3(...E.centre), p = new THREE.Vector3(...E.palm); p.z = 0; if (p.lengthSq() < 1e-6) p.set(1, 0, 0); p.normalize();
+  ctl.target.copy(c); cam.position.copy(c).addScaledVector(p, 0.56).add(new THREE.Vector3(0, 0, 0.12)); ctl.update(); render(); }
+async function bin(url){ const s = atob((await (await fetch(url)).json()).data), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; }
+async function build3(){
+  if (built) return; const v = D.scene, buf = await bin(v.mesh); groups = Array.from({ length: v.nbody }, () => { const g = new THREE.Group(); scene.add(g); return g; });
+  const V = new Float32Array(buf, 0, v.nvert*3), F = new Uint32Array(buf, v.nvert*12, v.nface*3);
+  const mat = c => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHex(c, THREE.SRGBColorSpace), roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
+  for (const p of v.parts){
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(V.subarray(p.v0*3, (p.v0+p.nv)*3), 3)); g.setIndex(new THREE.BufferAttribute(F.subarray(p.f0*3, (p.f0+p.nf)*3), 1)); g.computeVertexNormals();
+    const key = p.link || (p.dark ? '_dark' : '_obj'); mats[key] = mats[key] || mat(p.link ? COL3[0] : p.dark ? 0x7d848b : 0xd5d9dc); groups[p.body].add(new THREE.Mesh(g, mats[key]));
+  }
+  buildHull(); built = true;
+}
+// ---- contact polyhedron: one vertex per touching link, its convex hull (triangles from the data file), drawn over the hand and the pipette
+async function loadPoly(e){ const j = await (await fetch(e.poly)).json(), s = atob(j.data), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  const n = j.links.length, off = [0]; j.nt.forEach(x => off.push(off[off.length-1]+x)); return {links: j.links, n, P: new Float32Array(a.buffer, 0, e.K*n*3), F: a.subarray(e.K*n*12), off}; }
+function buildHull(){
+  const top = o => Object.assign({transparent: true, depthTest: false, depthWrite: false}, o), c = new THREE.Color().setHex(0x7a4fc9, THREE.SRGBColorSpace), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64*9), 3)); const face = new THREE.Mesh(g, new THREE.MeshBasicMaterial(top({color: c, opacity: .16, side: THREE.DoubleSide})));
+  const bar = new THREE.InstancedMesh(new THREE.CylinderGeometry(.00055, .00055, 1, 8), new THREE.MeshBasicMaterial(top({color: c})), 64), dot = new THREE.InstancedMesh(new THREE.SphereGeometry(.0024, 18, 12), new THREE.MeshBasicMaterial(top({})), 32), ring = new THREE.InstancedMesh(new THREE.SphereGeometry(.0032, 18, 12), new THREE.MeshBasicMaterial(top({color: 0xffffff})), 32);
+  hull = {face, bar, ring, dot}; [face, bar, ring, dot].forEach((o, i) => { o.renderOrder = 10+i; o.frustumCulled = false; o.visible = false; scene.add(o); });
+}
+function paintHull(){
+  if (!hull) return; const on = poly && $('opoly').checked; for (const k in hull) hull[k].visible = !!on;
+  const tr = !!on && $('otr').checked; $('otr').disabled = !on;
+  for (const k in mats){ const q = mats[k], o = tr ? (k[0] === '_' ? .3 : .42) : 1; if (q.opacity !== o){ q.opacity = o; q.transparent = o < 1; q.needsUpdate = true; } }
+  if (!on) return; const n = poly.n, b = cur*n*3, pt = i => new THREE.Vector3(poly.P[b+3*i], poly.P[b+3*i+1], poly.P[b+3*i+2]), ids = []; for (let i = 0; i < n; i++) if (!Number.isNaN(poly.P[b+3*i])) ids.push(i);
+  const A = hull.face.geometry.attributes.position, ed = new Set(); let q = 0;
+  for (let f = poly.off[cur]; f < poly.off[cur+1]; f++){ const t = [poly.F[3*f], poly.F[3*f+1], poly.F[3*f+2]]; t.forEach((v, i) => { const p = pt(v); A.setXYZ(q++, p.x, p.y, p.z); const w = t[(i+1)%3]; ed.add(Math.min(v, w)*64+Math.max(v, w)); }); }
+  if (ids.length === 2) ed.add(ids[0]*64+ids[1]);
+  A.needsUpdate = true; hull.face.geometry.setDrawRange(0, q);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color(); let i = 0;
+  ed.forEach(x => { const p = pt(Math.floor(x/64)), r = pt(x%64), d = r.clone().sub(p), l = d.length(); if (l < 1e-6) return; Q.setFromUnitVectors(up, d.divideScalar(l)); hull.bar.setMatrixAt(i++, M.compose(p.add(r).multiplyScalar(.5), Q, new THREE.Vector3(1, l, 1))); });
+  hull.bar.count = i; hull.bar.instanceMatrix.needsUpdate = true; Q.identity();
+  ids.forEach((v, k) => { M.compose(pt(v), Q, one); hull.dot.setMatrixAt(k, M); hull.ring.setMatrixAt(k, M); hull.dot.setColorAt(k, col.setHex(COL3[stateOf(TL[poly.links[v]], cur)], THREE.SRGBColorSpace)); });
+  hull.dot.count = hull.ring.count = ids.length; hull.dot.instanceMatrix.needsUpdate = hull.ring.instanceMatrix.needsUpdate = true; if (hull.dot.instanceColor) hull.dot.instanceColor.needsUpdate = true;
+}
+function caption(){ if (E) $('cap').textContent = E.id+' · '+(CAT[E.category]||E.category)+(poly && $('opoly').checked ? ' · polyhedron '+E.vol[cur].toFixed(1)+' cm³' : ''); }
+['opoly', 'otr'].forEach(id => $(id).addEventListener('change', paint));
+function paint(){ if (!pose || !built || !TL) return; const n = D.scene.nbody, o = Math.max(0, Math.min(K-1, cur))*n*7;
+  for (let b = 0; b < n; b++){ const i = o+b*7; groups[b].position.set(pose[i], pose[i+1], pose[i+2]); groups[b].quaternion.set(pose[i+4], pose[i+5], pose[i+6], pose[i+3]); }
+  for (const name in mats){ if (name[0] === '_') continue; const L = TL[name]; mats[name].color.setHex(COL3[L ? stateOf(L, cur) : 0], THREE.SRGBColorSpace); }
+  paintHull(); caption(); render(); }
+$('home').addEventListener('click', home);
+
+async function select(i){
+  stopPlay(); const my = ++token, e = D.episodes[i]; $('eps').querySelectorAll('tbody tr').forEach(tr => tr.classList.toggle('on', +tr.dataset.i === i));
+  $('cap').textContent = e.id+' · '+(CAT[e.category]||e.category); msg.textContent = 'Loading this clip.';
+  try {
+    const tl = tlCache[e.id] || (tlCache[e.id] = (await (await fetch(e.tl)).json()).links); if (my !== token) return;
+    E = e; TL = tl; K = e.K; pose = null; poly = null; $('lgpoly').hidden = $('npoly').hidden = !e.poly; range.max = K-1; buildChart(); summary(); setCur(Math.min(e.pre+Math.round((e.mot-e.pre)/3), K-1));
+  } catch (err){ msg.textContent = 'The timeline data did not load: '+(err && err.message || err); return; }
+  try {
+    if (!R3) init3(); await build3(); const p = poseCache[e.id] || (poseCache[e.id] = new Float32Array(await bin(e.pose))); if (my !== token) return;
+    const h = e.poly ? polyCache[e.id] || (polyCache[e.id] = await loadPoly(e)) : null; if (my !== token) return; poly = h; $('opt').hidden = !h;
+    pose = p; size(); home(); paint(); msg.textContent = 'Drag to rotate. Right-drag or Shift + drag to pan. Scroll to zoom.';
+  } catch (err){ msg.textContent = 'The 3D scene did not load ('+(err && err.message || err)+'). The timeline still works.'; }
+  if (location.hash.slice(1) !== e.id) history.replaceState(null, '', '#'+e.id);
+}
+fetch('episodes.json').then(r => r.json()).then(d => { D = d; page(); overview(); const h = location.hash.slice(1), i = d.episodes.findIndex(e => e.id === h); select(i < 0 ? 0 : i); })
+  .catch(e => { $('rdh').textContent = 'The data file episodes.json did not load: '+e; });
+window._dbg = { set: k => setCur(k), get: () => ({ cur, K, id: E && E.id }) };
+</script>
+</body>
+</html>

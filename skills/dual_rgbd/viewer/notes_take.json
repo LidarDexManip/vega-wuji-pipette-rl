@@ -1,0 +1,16 @@
+[{"title": "What was recorded", "items": [
+  "55 s at 30 fps (1650 frames) of a right hand holding the pipette upright above the calibration board. A RealSense D435i and a ZED Mini face each other 72 cm apart; both give colour and depth, and both are calibrated to the board.",
+  "Frames 0 to 470: the hand slides about 55 mm toward the tip and back. Frames 500 to 965: the pipette is turned in the hand by 1.9 turns. Frames 965 to 1625: it is turned back the other way by 3.65 turns.",
+  "The turning is finger gaiting: short finger flicks (ticks on the timeline) with the pipette nearly still between them."]},
+ {"title": "How the two views were used", "items": [
+  "Hand: WiLoR on each colour image, then one hand fitted to both views' 2D joints and both depth maps in the board frame.",
+  "Pipette: its mesh tracked against both depth maps and both silhouettes. The roll about its axis is refined from the hook and button region, kept within 60 deg of the tracker so the near-symmetric body cannot flip it by half a turn.",
+  "Retarget: in every frame the Wuji glove hand is solved in the pipette frame so that its fingertips touch the surface where the human's do, without going inside it. The wrist follows the human palm and the fingers are kept smooth from frame to frame."]},
+ {"title": "Quality", "items": [
+  "Fingertips marked as touching sit within 1.1 mm of the pipette surface in 95 % of frames. Deepest penetration: 3.1 mm.",
+  "Wuji fingertips against the human's: median 5.8 mm. Joints projected back into the images: 12 px in each view.",
+  "Wrist step between frames: median 0.9 mm, largest 10.8 mm."]},
+ {"title": "Known limits", "items": [
+  "Frames 233 to 320: the top of the pipette leaves the RealSense image. The pose there was tracked again with a fix, and frames 287 to 304 are interpolated. Trust this stretch less.",
+  "Roll about the pipette axis is good to roughly 15 to 20 deg. Against 657 frames labelled by eye the median error is 19 deg and none is above 60 deg.",
+  "The simulated nozzle is 15 to 20 mm longer than the real one, so the outline runs past the real tip."]}]

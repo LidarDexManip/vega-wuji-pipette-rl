@@ -1,0 +1,5 @@
+[{"a": 0, "b": 469, "label": "slide along the pipette"},
+ {"a": 470, "b": 499, "label": "hold"},
+ {"a": 500, "b": 964, "label": "rotation 1"},
+ {"a": 965, "b": 1624, "label": "rotation 2 (reverse)"},
+ {"a": 1625, "b": 1649, "label": "hold"}]
