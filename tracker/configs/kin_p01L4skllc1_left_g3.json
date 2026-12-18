@@ -1,0 +1,179 @@
+{
+ "task": "../../tasks/task_p01L4vtec_left_take4",
+ "out": "../runs/kin_p01L4skllc1_left_g3",
+ "num_envs": 2048,
+ "max_env_steps": 300000000.0,
+ "wall_hours": 10.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": null,
+ "init_std": 0.2,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.05,
+   "elbow_height": 50.0,
+   "joint_margin": 1.0,
+   "finger_jerk": 0.02,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 0.0,
+   "goal": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "term_relax": {
+   "from_s": 0.0,
+   "to_s": 99.0,
+   "drop_dist_m": 0.2,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 0.0
+  },
+  "rel_term": {
+   "from_s": 99.0
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "active_sides": [
+   "right"
+  ]
+ },
+ "seed": 301,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 0.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.1,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 0.6,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "fine_ramp_steps": null,
+  "timefree": {
+   "horizon_s": 4.0,
+   "scale": {
+    "R_arm": [
+     0.4,
+     0.4,
+     0.44,
+     0.43,
+     2.12,
+     1.73,
+     1.22
+    ],
+    "r_": 2.0
+   },
+   "delta": {
+    "R_arm": 0.04,
+    "r_": 0.05
+   }
+  }
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "(12-03) kin_p01L4skllc1_left_g3 (user: spectral-skill plan step 3 'could we possibly use AMP' -> conditional AMP; 'could we train on 4080 for step 3' -> small prototype, yes): skill-conditioned low-level controller, tracker_env time-free mode (clock frozen at 3.3 s, incremental actions as L4tf6), every episode (4 s) starts from one of 177 settled in-hand demo states (skills/make_skill_starts.py: demo grip + fingers, pipette in the air at the v15m place); each world plays its start clip's z sequence from the frozen spectral-skill encoder ss_v3 (H 15 at 50 Hz), switching clips at the end / at 0.2 Hz; reward = conditional AMP style D(f, f', z) 2 + latent consistency exp(-mse(E(own window), z)/0.7^2) 2 + L4tf6 regularisers; failure = drop (> 0.2 m from the wrist or < 5 cm above rest). Local RTX 4080, 2048 envs (~9.8k sps measured), 3e8 steps. | parent: (11-29) kin_p01L4tf6_left_g3 = kin_p01L4tf5_left_g3 with the take-4 reference grip as the start instead of the synthesized table pinch. L4tf5 at 1e8: from the synthesized pinch (make_timefree_start.py: fingers ramped to the 4.4 s grip, pipette 1 mm up) it never lifted (12 mm); from the reference sta",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4skllc1_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "skill_llc",
+   "left",
+   "timefree",
+   "cond_amp",
+   "local4080"
+  ]
+ },
+ "reward_print_every": 10,
+ "actor_out_init_scale": 0.01,
+ "max_action_std": 0.5,
+ "nonfinite_per_1e8": 200,
+ "skill": {
+  "model": "skills/runs/ss_v3/model.pt",
+  "series": "skills/data/skill_series.npz",
+  "segments": "skills/data/segments.json",
+  "starts": "skills/data/skill_starts.npz",
+  "w_style": 2.0,
+  "w_cons": 2.0,
+  "cons_sigma": 0.7,
+  "switch_hz": 0.2
+ }
+}

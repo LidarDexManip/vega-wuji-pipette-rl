@@ -34,6 +34,8 @@ class RslEnv(VecEnv):
     def __init__(self, env):
         self.env = env; self.num_envs = env.num_envs; self.num_actions = env.nu; self.device = env.device
         self.max_episode_length = env.max_episode_length; self.cfg = env.cfg
+        self.slots = getattr(env, 'x_act_slots', None)   # (12-17, user: the network outputs only the hand in use) actuator slots the policy drives (default None = all)
+        if self.slots is not None: self.num_actions = len(self.slots)
 
     @property
     def episode_length_buf(self): return self.env.episode_length_buf
@@ -43,8 +45,13 @@ class RslEnv(VecEnv):
 
     def get_observations(self): return self.env.get_observations()
 
+    def full(self, actions):
+        """policy output -> the env's full actuator vector (idle slots 0)"""
+        if self.slots is None: return actions
+        out = torch.zeros(len(actions), self.env.nu, device=actions.device, dtype=actions.dtype); out[:, self.slots] = actions; return out
+
     def step(self, actions):
-        obs, rew, done, ex = self.env.step(actions)
+        obs, rew, done, ex = self.env.step(self.full(actions))
         return self.env.get_observations(), rew, done, {'time_outs': ex['time_outs'], 'log': {}}
 
 
@@ -68,7 +75,7 @@ def train_cfg(args):
 def _train_cfg(args):
     return {'num_steps_per_env': args.steps_per_env, 'save_interval': 10**9, 'obs_groups': {'actor': ['policy'], 'critic': ['policy']},
             'logger': 'tensorboard', 'check_for_nan': True,
-            'algorithm': {'class_name': 'PPO', 'num_learning_epochs': 5, 'num_mini_batches': 4, 'clip_param': .2, 'gamma': .99, 'lam': .95,
+            'algorithm': {'class_name': 'PPO', 'num_learning_epochs': 5, 'num_mini_batches': int(getattr(args, 'num_mini_batches', 4)), 'clip_param': .2, 'gamma': .99, 'lam': .95,   # (12-15) num_mini_batches: optional, for runs with more envs (same minibatch size)
                           'value_loss_coef': 1., 'entropy_coef': float(getattr(args, 'entropy_coef', .001)), 'learning_rate': args.lr, 'max_grad_norm': 1., 'schedule': 'adaptive',
                           'desired_kl': .01},
             'actor': {'class_name': 'MLPModel', 'hidden_dims': [512, 256, 128], 'activation': 'elu', 'obs_normalization': True,

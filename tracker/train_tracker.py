@@ -17,7 +17,7 @@ import gpu_train as GT
 
 DEF = dict(num_envs=1024, device='cuda:0', seed=0, max_env_steps=2e7, wall_hours=.33, ckpt_minutes=20., latest_minutes=5., steps_per_env=24,
            lr=3e-4, init_std=.1, entropy_coef=.001, arm_scale=None, finger_scale=None, group_scale=None, reward_scale=.01, no_value_clip=True, deployable=False,
-           dr=None, extras={}, nconmax=200, njmax=1600, naconmax_per_world=400, starts=None)
+           dr=None, extras={}, nconmax=200, njmax=1600, naconmax_per_world=400, starts=None, num_mini_batches=4)   # (12-15) num_mini_batches: PPO minibatches per epoch (16384 envs: 16 keeps the 4096-env minibatch size)
 
 p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argument('--out', type=Path); p.add_argument('--minutes', type=float); a0 = p.parse_args()
 C = {**DEF, **json.loads(a0.config.read_text())}
@@ -29,7 +29,7 @@ WS = int(os.environ.get('WORLD_SIZE', '1')); RK = int(os.environ.get('RANK', '0'
 rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve()   # (11-09 fix: an absolute path was returned as str)
 task = rel(C['task']); out = a0.out or rel(C.get('out', 'runs/'+a0.config.stem)); out.mkdir(parents=True, exist_ok=True)
 dr = C['dr'] if isinstance(C['dr'], dict) or C['dr'] is None else json.loads(rel(C['dr']).read_text())
-a = SimpleNamespace(**{k: C[k] for k in ('steps_per_env', 'lr', 'init_std', 'entropy_coef', 'no_value_clip', 'deployable')})
+a = SimpleNamespace(**{k: C[k] for k in ('steps_per_env', 'lr', 'init_std', 'entropy_coef', 'no_value_clip', 'deployable', 'num_mini_batches')})
 fstate = out/'state.json'; latest = out/'latest.pt'
 state = json.loads(fstate.read_text()) if fstate.exists() else {'env_steps': 0, 'wall_s': 0., 'it': 0, 'status': 'new', 'starts': 0, 'ckpts': []}
 if state['status'] == 'complete': print('already complete', state); sys.exit(0)
@@ -58,13 +58,52 @@ def pen_frac(steps):
     s0, s1 = float(PC.get('full_until_steps', 0.)), float(PC['zero_by_steps']); return min(1., max(0., (s1-steps)/max(1., s1-s0)))
 env = E.BimanualGpuEnv(task, C['num_envs'], device=C['device'], seed=C['seed']+state['starts']+1000*RK, nconmax=C['nconmax'], njmax=C['njmax'],
                        naconmax_per_world=C['naconmax_per_world'], starts=C['starts'], **kw)
+SK = None   # (12-03) skill-conditioned LLC (skills/skill_llc.py; config "skill"): demo in-hand starts, z in the observation, conditional AMP + latent consistency
+if C.get('skill'):
+    sys.path.insert(0, str(HERE.parent/'skills')); import skill_llc as SKm
+    SK = SKm.SkillLLC(env, C['skill']); print('skill LLC:', json.dumps(SK.summary), '| obs dim', int(env.obs.shape[1]), flush=True)
+B2 = None   # (12-04) phase B approach B2 (skills/b2_residual.py; config "b2"): residual RL on per-start stitched references to v15m (roll about the axis planned)
+if C.get('ihg'):   # (12-06) in-hand goal policy (skills/inhand_goal.py; config "ihg"): basic grips -> nearby in-hand goals, one skill style per goal type; B2 interface
+    assert not SK and not C.get('b2'), 'ihg excludes skill / b2 (x_skill_z slot)'
+    sys.path.insert(0, str(HERE.parent/'skills')); import inhand_goal as IHm
+    B2 = IHm.InHandGoal(env, C['ihg'], ws=WS); print('ihg:', json.dumps(B2.summary), '| obs dim', int(env.obs.shape[1]), flush=True)
+    if (out/'b2_latest.json').exists(): B2.load_state_dict(json.loads((out/'b2_latest.json').read_text())); print('ihg curriculum resumed', B2.state_dict(), flush=True)
+    if (out/'ihg_latest.pt').exists(): B2.load_torch(torch.load(out/'ihg_latest.pt', map_location=env.device, weights_only=False)); print('ihg discriminator resumed', flush=True)
+if C.get('b2'):
+    assert not SK, 'b2 and skill are exclusive (both use the x_skill_z observation slot)'
+    assert (C['extras'].get('goal') or {}).get('from_s') is None, 'b2 gates the goal reward per world (goal_from): set extras.goal.from_s to null'
+    sys.path.insert(0, str(HERE.parent/'skills')); import b2_residual as B2m
+    B2 = B2m.B2Ref(env, C['b2'], ws=WS); print('b2:', json.dumps(B2.summary), '| obs dim', int(env.obs.shape[1]), flush=True)
+    if (out/'b2_latest.json').exists(): B2.load_state_dict(json.loads((out/'b2_latest.json').read_text())); print('b2 curriculum resumed', B2.state_dict(), flush=True)
 venv, runner = GT.make_runner(env, a, None)
 if latest.exists(): runner.load(str(latest), map_location=env.device); print('resumed from', latest, 'at', state['env_steps'], flush=True)
+elif C.get('init_ckpt'):   # (12-03) warm start of a NEW run (fresh state / step count) from another run's checkpoint (actor, critic, optimiser)
+    runner.load(str(rel(C['init_ckpt'])), map_location=env.device); print('warm start (new run) from', rel(C['init_ckpt']), flush=True)
+    if C.get('warm_action_std') is not None:   # (12-12) a finished run's std has collapsed (VRFam 0.025): the warm policy stops moving (VRGam: positive surrogate,
+        n_ = 0                                 # flat reward terms for 5e7 steps). Raise every action's std to at least this value once, at the warm start only.
+        for m_ in runner.alg.actor.modules():
+            if hasattr(m_, 'std_param'):
+                with torch.no_grad(): b_ = float(m_.std_param.mean()); m_.std_param.clamp_(min=float(C['warm_action_std'])); n_ += 1
+                print('warm start: action std raised to >=', C['warm_action_std'], '| mean', round(b_, 4), '->', round(float(m_.std_param.detach().mean()), 4), flush=True)
+        assert n_ == 1, f'warm_action_std: found {n_} scalar-std Gaussian modules'
 elif C.get('actor_out_init_scale') is not None:   # (11-27) time-free runs: the residual is the whole command (arm up to 2.1 rad per unit), so a random
     import torch.nn as _nn                           # initial mean output swings the hand off the pipette; scale the actor's output layer -> ~zero residual
     lin_ = [m_ for m_ in runner.alg.actor.modules() if isinstance(m_, _nn.Linear)][-1]
     with torch.no_grad(): lin_.weight.mul_(float(C['actor_out_init_scale'])); lin_.bias.zero_()
     print('actor output layer scaled by', C['actor_out_init_scale'], tuple(lin_.weight.shape), flush=True)
+if C.get('init_std_by_prefix') and not latest.exists() and not C.get('init_ckpt'):   # (12-14) an own initial action std for some actuators {name prefix: std}, fresh runs only
+    n_ = 0                                                                                # (absolute finger residual: 0.35 x 1.5 rad of white noise per step drops the pipette at once)
+    for m_ in runner.alg.actor.modules():
+        if hasattr(m_, 'std_param'):
+            an_ = list(env.action_names) if venv.slots is None else [env.action_names[i_] for i_ in venv.slots.tolist()]   # (12-17) the policy's own outputs (act_used_only)
+            assert m_.std_param.numel() == len(an_), (m_.std_param.numel(), len(an_))
+            with torch.no_grad():
+                for pre_, v_ in C['init_std_by_prefix'].items():
+                    ii_ = [i_ for i_, nm_ in enumerate(an_) if nm_.startswith(pre_)]; assert ii_, f'init_std_by_prefix: no actuator starts with {pre_}'
+                    m_.std_param[ii_] = float(v_)
+            n_ += 1
+    assert n_ == 1, f'init_std_by_prefix: found {n_} scalar-std Gaussian modules'
+    print('initial action std by actuator prefix', C['init_std_by_prefix'], flush=True)
 if C.get('max_action_std') is not None:   # (11-28) cap the policy's action std (rsl_rl GaussianDistribution.std_range): with the actions clipped to [-1, 1]
     n_ = 0                                 # a larger std costs nothing, so the entropy bonus grew L4tf4's std 0.2 -> 3.0 with a hold-still mean
     for m_ in runner.alg.actor.modules():
@@ -72,6 +111,13 @@ if C.get('max_action_std') is not None:   # (11-28) cap the policy's action std 
             m_.std_range[1] = float(C['max_action_std']); m_.log_std_range[1] = math.log(float(C['max_action_std'])); n_ += 1
     assert n_ == 1, f'max_action_std: found {n_} Gaussian distribution modules'
     print('action std capped at', C['max_action_std'], flush=True)
+if C.get('min_action_std') is not None:   # (12-12) a floor on the action std (rsl_rl clamps std_param into std_range): keeps the policy exploring in a refinement run
+    n_ = 0
+    for m_ in runner.alg.actor.modules():
+        if hasattr(m_, 'std_range') and hasattr(m_, 'log_std_range'):
+            m_.std_range[0] = float(C['min_action_std']); m_.log_std_range[0] = math.log(float(C['min_action_std'])); n_ += 1
+    assert n_ == 1, f'min_action_std: found {n_} Gaussian distribution modules'
+    print('action std floor at', C['min_action_std'], flush=True)
 if WS > 1:
     import torch.distributed as dist
     runner.alg.broadcast_parameters(); print(f'rank {RK}/{WS}: parameters synchronised', flush=True)
@@ -88,11 +134,13 @@ if C.get('amp'):
     print(f"amp: {len(AMP.demo)} demo transitions, {len(AMP.names)} features, w {AMP.w} (x reward_scale), D {AMP.cfg['hidden']}", flush=True)
 CM = None   # (11-26) ConsMimic (tracker/consmimic.py; config "consmimic"): AMP = the style critic, the rest = the task critic; absent -> nothing changes
 if C.get('consmimic') is not None:
-    assert AMP is not None, 'consmimic needs "amp" (the style reward)'
+    assert AMP is not None or (B2 is not None and float(B2.cfg.get('w_style', 0.)) > 0), 'consmimic needs "amp" or the ihg style term (the style reward)'
     import consmimic as CMm
     CM = CMm.ConsMimic(runner.alg, C['consmimic'], ws=WS); fcm = out/'cm_latest.pt'
     if fcm.exists(): CM.load_state_dict(torch.load(fcm, map_location=env.device, weights_only=False)); print('consmimic resumed from', fcm, 'it', CM.it, 'lambda', CM.lam, flush=True)
     print('consmimic:', CM.cfg, flush=True)
+if SK is not None and (out/'skill_latest.pt').exists(): SK.load_state_dict(torch.load(out/'skill_latest.pt', map_location=env.device, weights_only=False)); print('skill discriminator resumed', flush=True)
+elif SK is not None and C['skill'].get('init_disc'): SK.load_state_dict(torch.load(rel(C['skill']['init_disc']), map_location=env.device, weights_only=False)); print('skill discriminator warm start from', rel(C['skill']['init_disc']), flush=True)
 save_state(starts=state['starts']+1, status='running', config=dict(file=str(a0.config), C={k: (str(v) if isinstance(v, Path) else v) for k, v in C.items()}, env=env.cfg,
                                                                     ppo=GT.train_cfg(a), obs_dim=int(env.obs.shape[1]), valid_starts=len(env.valid_starts)))
 nf = torch.zeros(1, dtype=torch.long, device=env.device); orig = env._reward_and_termination
@@ -119,7 +167,7 @@ def account(rew, info):
         if 'press_progress' in info: parts.append(('press_progress', info['press_progress']))
         for key, val in (info.get('extras') or {}).items():
             nm = key[2:]; _acc(RL['raw'], nm, val)
-            w_x = AMP.w if (nm == 'amp' and AMP is not None) else float(Wx.get(nm, 0.))
+            w_x = AMP.w if (nm == 'amp' and AMP is not None) else float(B2.cfg['w_'+nm[3:]]) if (B2 is not None and nm.startswith('b2_')) else float(Wx.get(nm, 0.))
             if w_x != 0: parts.append((nm, (1. if key.startswith('t_') else -1.)*w_x*val))
         tot = 0.
         for n_, v in parts: v = torch.nan_to_num(torch.as_tensor(v, dtype=torch.float32, device=env.device), 0., 0., 0.)*RS; _acc(RL['w'], n_, v); tot = tot+v
@@ -136,6 +184,18 @@ def wrapped(res_):
         if CM is not None and CM.cfg['task_value'] == 'goal':   # (11-27) the constraint's task value = the goal reward only
             g_ = (info_.get('extras') or {}).get('t_goal'); CM.last_goal = None if g_ is None else float(Wx.get('goal', 0.))*RS*g_
     else: acc_ = out_[0]
+    if SK is not None:   # (12-03) skill LLC: conditional style + latent consistency
+        rs_, rc_, ok_, ro_, rg_, okt_ = SK.step_reward(); info_ = out_[3]
+        info_['extras'] = {**(info_.get('extras') or {}), 't_skill_style': rs_, 't_skill_cons': rc_, 't_skill_obj': ro_, 't_skill_grip': rg_}
+        add_ = (float(SK.cfg['w_style'])*rs_+float(SK.cfg['w_cons'])*rc_+float(SK.cfg['w_obj'])*ro_+float(SK.cfg['w_grip'])*rg_)*RS; out_ = (out_[0]+add_, *out_[1:]); acc_ = acc_+add_
+    if B2 is not None:   # (12-04) B2: reference tracking (pipette world / in hand / roll), goal reward only from each reference's goal_from
+        info_ = out_[3]; ex_ = dict(info_.get('extras') or {}); add_, gate_, bx_ = B2.step_reward(info_); add_ = add_*RS   # (12-04) bx_: t_b2_* / p_b2_* terms
+        sty_ = None
+        if CM is not None and AMP is None and 't_b2_style' in bx_:   # (12-09) ConsMimic on an ihg run: its conditional AMP term is the style stream, not PPO reward
+            sty_ = float(B2.cfg['w_style'])*RS*bx_['t_b2_style']; add_ = add_-sty_; CM.last_style = sty_
+        g_ = ex_.get('t_goal')
+        if g_ is not None: add_ = add_-float(Wx.get('goal', 0.))*RS*g_*(~gate_).float(); ex_['t_goal'] = g_*gate_.float()
+        info_['extras'] = {**ex_, **bx_}; out_ = (out_[0]+add_, *out_[1:]); acc_ = acc_+add_+(sty_ if sty_ is not None else 0.)
     if main0: account(acc_, out_[3])
     return out_
 env._reward_and_termination = wrapped
@@ -175,6 +235,13 @@ if main0 and WBC and WBC.get('mode', 'online') != 'disabled':
     except Exception as e:
         print('wandb off:', repr(e)[:300], flush=True); WB = None
 PRINT_EVERY = int(C.get('reward_print_every', 10))
+WMD = None   # (12-17, user: "shorten the total training time from 8hr to 2hr on a single gpu, please use WM way on object reaction to hand movement /
+if C.get('wm'):   # interaction") world-model Dyna (skills/wmd; config "wm"): a learned model of the physics, trained online on the real rollouts; after each
+    assert B2 is not None and getattr(B2, 'spec', None) is not None and WS == 1, 'wm: ihg.spec runs on one GPU only'   # real iteration k more PPO iterations run
+    sys.path.insert(0, str(HERE.parent/'skills')); from wmd import hook as WMh   # inside the model from clones of the real worlds. env_steps counts real +
+    WMD = WMh.Dyna(env, B2, venv, runner.alg, C['wm'], nsteps=C['steps_per_env'])   # imagined steps (every step schedule follows it); real_steps = the real ones
+    if (out/'wm_latest.pt').exists(): WMD.load_state_dict(torch.load(out/'wm_latest.pt', map_location=env.device, weights_only=False)); print('world model resumed', flush=True)
+    print('world model Dyna:', json.dumps(WMD.cfg), flush=True)
 alg = runner.alg; obs = venv.get_observations(); alg.train_mode(); nsteps = C['steps_per_env']; t_all = time.time(); wall0 = state['wall_s']
 t_latest = t_ckpt = time.time(); rc = 0; reason = None; cap = (a0.minutes*60) if a0.minutes else float('inf')
 voc = float(state.get('voc_scale', TR.get('voc_start', 0.))); succ_win = []; its_at_level = int(state.get('its_at_level', 0))
@@ -185,6 +252,8 @@ FRS = TR.get('fine_ramp_steps')   # (11-16) curriculum of the FINE kernels of th
 def fine_r(steps): return 1. if not FRS else min(1., max(0., (steps-float(FRS[0]))/max(1., float(FRS[1])-float(FRS[0]))))
 env.x_fine_r = fine_r(state['env_steps'])
 if PC: env.set_pen_allow(pen_frac(state['env_steps']))   # (11-23) resume-safe
+CVS = getattr(getattr(B2, 'spec', None), 'set_steps', None)   # (12-16) the contact-overlap term's curriculum (skills/ihg_spec.py cvol_sched), resume-safe
+if CVS is not None and CVS(state['env_steps']) is not None: print('contact overlap term: threshold, weight =', CVS(state['env_steps']), flush=True)
 
 
 def save_ckpt(path):
@@ -192,6 +261,12 @@ def save_ckpt(path):
     runner.current_learning_iteration = state['it']; tmp = path.with_suffix('.tmp'); runner.save(str(tmp)); os.replace(tmp, path)
     if AMP is not None:   # (11-25) the discriminator next to each checkpoint (amp_<name>), and amp_latest.pt for a resume
         torch.save(AMP.state_dict(), out/'amp_tmp.pt'); import shutil; shutil.copy(out/'amp_tmp.pt', path.with_name('amp_'+path.name)); os.replace(out/'amp_tmp.pt', out/'amp_latest.pt')
+    if SK is not None:   # (12-03) the skill discriminator next to each checkpoint (skill_<name>), skill_latest.pt for a resume
+        torch.save(SK.state_dict(), out/'skill_tmp.pt'); import shutil; shutil.copy(out/'skill_tmp.pt', path.with_name('skill_'+path.name)); os.replace(out/'skill_tmp.pt', out/'skill_latest.pt')
+    if B2 is not None: (out/'b2_latest.json').write_text(json.dumps(B2.state_dict()))   # (12-04) curriculum level
+    if B2 is not None and hasattr(B2, 'torch_state'):   # (12-06) ihg: its conditional discriminator, next to each checkpoint + ihg_latest.pt
+        torch.save(B2.torch_state(), out/'ihg_tmp.pt'); import shutil; shutil.copy(out/'ihg_tmp.pt', path.with_name('ihg_'+path.name)); os.replace(out/'ihg_tmp.pt', out/'ihg_latest.pt')
+    if WMD is not None: torch.save(WMD.state_dict(), out/'wm_tmp.pt'); os.replace(out/'wm_tmp.pt', out/'wm_latest.pt')   # (12-17) the world model, for a resume
     if CM is not None:   # (11-26) the style critic + lambda / v* next to each checkpoint (cm_<name>), cm_latest.pt for a resume
         torch.save(CM.state_dict(), out/'cm_tmp.pt'); import shutil; shutil.copy(out/'cm_tmp.pt', path.with_name('cm_'+path.name)); os.replace(out/'cm_tmp.pt', out/'cm_latest.pt')
 
@@ -212,17 +287,22 @@ try:
                 obs, rew, dones, extras = venv.step(act_); alg.process_env_step(obs, rew, dones, extras); track_returns(rew, dones)
                 if CM is not None: CM.on_step(dones, extras)
                 if AMP is not None: AMP.after_step()
+                if SK is not None: SK.after_step()
             alg.compute_returns(obs)
             cm_ = CM.on_returns(obs, voc) if CM is not None else {}
         t1 = time.time()
         if CM is not None: cm_.update(CM.update_critic())
         loss = alg.update()
         if cm_: loss = {**loss, **cm_}
+        if SK is not None: loss = {**loss, **SK.update()}
+        if B2 is not None: loss = {**loss, **B2.update()}
         if AMP is not None:
             ast_ = AMP.update(); c_ = max(AMP.st.get('cnt', 0), 1)
             loss = {**loss, **ast_, 'amp_d_rollout': float(AMP.st.get('d_sum', 0.))/c_, 'amp_r_rollout': float(AMP.st.get('r_sum', 0.))/c_, **AMP.rollout_stats()}; AMP.st = {}
-        t2 = time.time(); st = env.pop_stats()
-        wall = wall0+(time.time()-t_all); state['env_steps'] += nsteps*env.num_envs*WS; state['it'] += 1; state['wall_s'] = wall
+        t2 = time.time(); st = env.pop_stats(); vst_ = 0
+        if WMD is not None:   # (12-17) model fit + imagined PPO iterations; their env steps count into env_steps
+            wm_, vst_ = WMD.after_update(); loss = {**loss, **wm_}; state['real_steps'] = state.get('real_steps', 0)+nsteps*env.num_envs
+        wall = wall0+(time.time()-t_all); state['env_steps'] += nsteps*env.num_envs*WS+vst_; state['it'] += 1; state['wall_s'] = wall
         fs = env.pop_free_stats()
         if WS > 1:   # success statistics and the non-finite count over all ranks (the curriculum and the abort see the same numbers everywhere)
             ep_, fe_ = float(st.get('episodes', 0)), float(fs['episodes'])
@@ -231,11 +311,13 @@ try:
             st['episodes'] = int(v[1]); st['success_fraction'] = v[0]/max(v[1], 1.); st['mean_episode_s'] = v[2]/max(v[1], 1.)
             fs = {'episodes': int(v[4]), 'success_fraction': v[3]/max(v[4], 1.)}; nf[0] = int(v[5])
         row = {'it': state['it'], 'env_steps': state['env_steps'], 'wall_s': round(wall, 1), 'steps_per_s': round(nsteps*env.num_envs*WS/(t2-t0)), 'gpus': WS,
-               'action_std': float(alg.get_policy().output_std.mean()), 'action_std_active': float(alg.get_policy().output_std.detach().reshape(-1)[env.x_act_on].mean()) if getattr(env, 'x_act_on', None) is not None else None, **{k: float(v) for k, v in loss.items()}, **st,
+               'action_std': float(alg.get_policy().output_std.mean()), 'action_std_active': float(alg.get_policy().output_std.detach().reshape(-1)[env.x_act_on if venv.slots is None else slice(None)].mean()) if getattr(env, 'x_act_on', None) is not None else None, **{k: float(v) for k, v in loss.items()}, **st,
                'contact_peak': env.stats_peak.tolist(), 'nonfinite_worlds': int(nf[0]), 'vram_gb': round(torch.cuda.max_memory_allocated()/2**30, 2)}
         row['voc_scale'] = voc; row['free_success_fraction'] = fs['success_fraction']; row['free_episodes'] = fs['episodes']
+        if WMD is not None: row['real_steps'] = state['real_steps']; row['iter_s'] = round(time.time()-t0, 2)
         if getattr(env, 'x_pert', None) is not None: row.update(E.X.perturb_stats(env)); env.x_pert['scale'] = push_scale(state['env_steps'])   # (11-12)
         if FRS: env.x_fine_r = fine_r(state['env_steps']); row['fine_r'] = env.x_fine_r   # (11-16)
+        if CVS is not None and CVS(state['env_steps']) is not None: row['cvol_thr'], row['cvol_w'] = CVS(state['env_steps'])   # (12-16)
         if PC:   # (11-23) penetration allowance
             f_ = pen_frac(state['env_steps'])
             if abs(f_-env.x_pen['frac']) > 1e-4: env.set_pen_allow(f_)
@@ -252,7 +334,7 @@ try:
         if main0:
             rr_ = reward_row(); row.update(rr_)
             flog.write(json.dumps(row)+'\n'); flog.flush()
-            print(json.dumps({k: row[k] for k in ('it', 'env_steps', 'wall_s', 'steps_per_s', 'action_std', 'action_std_active', 'success_fraction', 'mean_episode_s', 'nonfinite_worlds', 'voc_scale', 'free_success_fraction', 'pen_allow_mm') if k in row}), flush=True)
+            print(json.dumps({k: row[k] for k in ('it', 'env_steps', 'wall_s', 'steps_per_s', 'action_std', 'action_std_active', 'success_fraction', 'mean_episode_s', 'nonfinite_worlds', 'voc_scale', 'free_success_fraction', 'pen_allow_mm', 'b2_level', 'b2_held_tail', 'b2_roll_err_deg', 'b2_E', 'b2_ker', 'ihg_level', 'ihg_succ_ax_s', 'ihg_succ_ro_s', 'ihg_succ_ax_l', 'ihg_succ_ro_l', 'ihg_succ_flip', 'ihg_E', 'ihg_ker', 'ihg_style_r', 'ihg_lat_r', 'ihg_wmm') if k in row}), flush=True)
             for k in ('mean_episode_s', 'success_fraction', 'steps_per_s', 'action_std', 'action_std_active', 'voc_scale', 'free_success_fraction'):
                 if row.get(k) is not None: writer.add_scalar(f'train/{k}', row[k], state['env_steps'])
             if rr_:
@@ -276,7 +358,7 @@ try:
         # obs / rewards / AMP features and resets those worlds with a cleared warm start); the count restarts at 0 in a resumed process
         if time.time()-t_latest >= C['latest_minutes']*60: save_ckpt(latest); save_state(); t_latest = time.time()
         ck_s = C.get('ckpt_steps')   # (11-06) also a checkpoint every ckpt_steps env steps (crossing a multiple)
-        if time.time()-t_ckpt >= C['ckpt_minutes']*60 or (ck_s and (state['env_steps']//int(ck_s)) > ((state['env_steps']-nsteps*env.num_envs*WS)//int(ck_s))):
+        if time.time()-t_ckpt >= C['ckpt_minutes']*60 or (ck_s and (state['env_steps']//int(ck_s)) > ((state['env_steps']-nsteps*env.num_envs*WS-vst_)//int(ck_s))):
             pth = out/f"model_{state['env_steps']}.pt"; save_ckpt(pth); state['ckpts'].append(pth.name); save_state(); t_ckpt = time.time()
 except RuntimeError as e:
     rc, reason = 4, f'RuntimeError: {e}'[:500]

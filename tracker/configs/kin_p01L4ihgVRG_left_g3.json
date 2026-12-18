@@ -1,0 +1,446 @@
+{
+ "task": "../../tasks/task_p01L4vtecG_left_take4_rp",
+ "out": "../runs/kin_p01L4ihgVRG_left_g3",
+ "num_envs": 4096,
+ "max_env_steps": 300000000.0,
+ "wall_hours": 36.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": {
+  "kp_g1": [
+   0.5,
+   2.0
+  ],
+  "kv_g1": [
+   0.7,
+   1.4
+  ],
+  "kv_g1_x_sqrt_kp": [
+   0.95,
+   1.4
+  ],
+  "arm_delay_ticks": [
+   3,
+   6
+  ],
+  "arm_tau_j34": [
+   0.025,
+   0.05
+  ],
+  "arm_tau_other": [
+   0.15,
+   0.45
+  ],
+  "arm_ff_j34": [
+   0.85,
+   1.0
+  ],
+  "arm_ff_other": [
+   0.58,
+   0.75
+  ],
+  "joint_offset_g1": 0.01,
+  "kp_hand": [
+   0.75,
+   1.25
+  ],
+  "kv_hand": [
+   0.75,
+   1.25
+  ],
+  "frictionloss_hand": [
+   0.008,
+   0.04
+  ],
+  "joint_offset_hand": 0.02,
+  "friction_hand_object": [
+   0.4,
+   2.3333
+  ],
+  "torsion_hand_object": [
+   0.005,
+   0.15
+  ],
+  "friction_pipette_tube": [
+   0.7,
+   1.3
+  ],
+  "object_mass": [
+   0.8,
+   1.2
+  ],
+  "pipette_diameter": [
+   0.9,
+   1.1
+  ]
+ },
+ "init_std": 0.2,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.0,
+   "elbow_height": 0.0,
+   "joint_margin": 0.0,
+   "finger_jerk": 0.0,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 1800.0,
+   "goal": 0.0,
+   "smooth": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 3.48,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 3.48,
+   "radial_from_s": 3.48,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 5.23,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "to_s": 5.0
+  },
+  "term_relax": {
+   "from_s": 0.0,
+   "to_s": 99.0,
+   "drop_dist_m": 0.18,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 0.0
+  },
+  "min_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 99.0
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.43,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "perturb": {
+   "rate_hz": 0.2,
+   "force_n": [
+    2.0,
+    15.0
+   ],
+   "torque_nm": [
+    0.0,
+    0.5
+   ],
+   "dur_s": [
+    0.1,
+    0.4
+   ],
+   "bodies": [
+    "right_wrist"
+   ],
+   "start_delay_s": 0.5,
+   "scale": 1.0
+  }
+ },
+ "seed": 883,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 0.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.3,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 2.0,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": [
+   50000000.0,
+   200000000.0
+  ],
+  "fine_ramp_steps": null,
+  "timefree": {
+   "horizon_s": 8.36,
+   "scale": {
+    "R_arm": 0.03,
+    "r_": 1.5
+   },
+   "delta": {
+    "R_arm": 0.002,
+    "r_": 0.05
+   }
+  }
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "12-13 kin_p01L4ihgVRG_left_g3: reward v2 on the pure-tracking run kin_p01L4ihgVRF_left_g3, no AMP (user: \"from VFR rather than VRFam, change the reach term as you suggested, and make sure it play a role in the reward term; reduce the wrist tracking weight, it's not that important; add the axial axis tracking in object tracking term (pipette position in hand); add weight to acc term\"). Same ihg.spec.rew as VRGamS: fgoal_mode sum = fg_pose 25 + fg_q 25 (two layers each, ramp from 2.7 s before the motion end), obj_ax 20 (linear to 80 mm + 6 mm Gaussian), q two layers (10 + 25 deg), w_wrist 10 -> 3, w_acc 1 -> 3. Warm start from kin_p01L4ihgVRF_left_g3/final.pt (4e8 steps: fingers 4 deg from the CSV grip, pipette does not slide, 34 mm off; new run, fresh step count), action std raised to >= 0.06 (the checkpoint is at 0.024), floor 0.03. VOC off for the whole run (VRF ended at VOC 0; even at VOC 1 its pipette did not slide). fg_pose wide layer 15 mm / 20 deg -> 40 mm / 30 deg: at the warm start the pipette is 34 mm / 17 deg off and the 15 mm layer paid 1.1 % of the reward (smoke test), i.e. the final-goal pose term was dead again. Base note: 12-11 kin_p01L4ihgVRF_left_g3: kin_p01L4ihgVRS_left_g3 on the reference whose last 3 s blend into the user's CSV final grip (right_hand_adjusted_grip_20261117(_2).csv = the v15 grip, re-fitted on the glove hand + real pipette: index middle phalanx on the hook, index / middle / ring / pinky distal on the body, thumb free; skills/fit_final_csv.py, skills/data/video_regrasp_src/final_csv_fit.npz) + the pipette acceleration cost (w_acc 1.0: |a|^2 / 2^2 + |alpha|^2 / 20^2, capped at 25, world frame, against sudden drops / jerky pipette motion); stab_ref V_goal 29.1 cm^3 (12 links). Base note: 12-11 kin_p01L4ihgVRS_left_g3: the user's residual-RL spec (skills/ihg_spec.py) on kin_p01L4ihgVRCw_left_g3. Actor: reference preview (q_ref, qdot_ref, wrist motion + target in the wrist frame, pipette relation + error; offsets 1/2/5/12 steps), proprio (finger q / qdot, wrist lin / ang velocity, previous action, command offsets), object (pipette pose in the wrist frame), obs noise. Critic: + privileged global wrist / pipette pose + velocity, contacts, DR vector, VOC scale. Action: wrist target pose residual (incremental, +-3 cm / +-0.15 rad, DLS on the wrist Jacobian) + finger joint residual. VOC: PD to the reference pipette world pose (400 / 40 per mass) + gravity, scale 1 -> 0 by 2e8 steps, 30 % free worlds. DR: the base config's (arm gains / lag / delay, hand gains / friction / offsets, friction, mass, diameter, wrist pushes). Rewards: hand joint tracking 15, pipette relative tracking 30, wrist relative tracking 10, final goal pose 30 (final phase) + reach bonus 100, action rate -0.5, contact volume stability 10.0 (stab_ref skills/data/video_regrasp_cw_vol.npz, on at 30 % success, 300-it ramp), drop = term_fail 1800.0. Base note: 12-11 kin_p01L4ihgVRCw_left_g3: residual RL tracking of the retargeted human video regrasp (user: 'Let's do residual RL directly, tracking absolute joint angle of hand and relative motion of pipette, and a separate training adding AMP with relative motion of hand joint plus hand joint velocity'). Task task_p01L4vtecG_left_take4_rp (caliper-size pipette, top from the video). Start / goal / ref skills/data/video_regrasp_cw_* (skills/build_video_ref.py: motion 5.34 s at human speed, 0.1 s smoothing, pre 0.5 s, hold 1.5 s; settled pinch start drift 2.1 mm). ref_mode track (base command = reference, policy = residual), DexGO kernel w 60 sigma0 7 on wrist / pipette in the wrist frame / absolute finger joints; tips reward + success rule off; horizon 8.36 s = 368 frames + 1.0 s. Base kin_p01L4ihgTVDG_left_g3. WRIST MOTION from the video (build_video_ref.py --wrist video): the arm base command = IK of W_start . Wd[k] (travel max 62.3 mm, turn max 38.3 deg, IK max 1.27 mm); the kernel / observation / success wrist target = W0 . Wd[k] (position + orientation, skills/inhand_goal.py r_W); the pipette target = its relation in the wrist frame (position + orientation).",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4ihgVRG_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "inhand_goal",
+   "dr",
+   "lagwide",
+   "left",
+   "teacher",
+   "timefree",
+   "glove",
+   "ref_track",
+   "dexgo_kernel",
+   "pure_tracking",
+   "video_ref",
+   "regrasp",
+   "real_pipette",
+   "wrist_motion",
+   "user_spec",
+   "csv_final",
+   "acc_cost",
+   "reward_v2"
+  ]
+ },
+ "reward_print_every": 10,
+ "max_action_std": 0.5,
+ "nonfinite_per_1e8": 200,
+ "actor_out_init_scale": 0.01,
+ "ihg": {
+  "starts": "skills/data/video_regrasp_cwf_start.npz",
+  "goals": "skills/data/video_regrasp_cwf_goal.npz",
+  "encoder": "skills/runs/sl4_rel_amp_final/model.pt",
+  "series": "skills/data/skill4obj_series_50hz.npz",
+  "horizon_s": 8.36,
+  "levels": [
+   [
+    "ax_pos"
+   ]
+  ],
+  "window_its": 10,
+  "w_kernel": 60.0,
+  "w_dda": 0.2,
+  "w_style": 0.0,
+  "w_lat": 0.0,
+  "lat_margin": 2.5,
+  "lat_sigma2": 4.0,
+  "amp_k": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "achieve": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 2.0,
+   "min_deg": 10.0,
+   "steps": 10
+  },
+  "success": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 2.0,
+   "min_deg": 10.0,
+   "wrist_mm": 15.0,
+   "wrist_deg": 15.0
+  },
+  "dexgo": {
+   "s_p": 0.01,
+   "s_pc": 0.005,
+   "s_r_deg": 10.0,
+   "kappa_p": 5.0,
+   "kappa_r": 1.5,
+   "dq_deg": 8.0,
+   "sq_deg": 15.0,
+   "sigma0": {
+    "ax_pos": 7.0
+   },
+   "sigma_min": 0.5,
+   "anneal": 0.8,
+   "eta": 0.4,
+   "eta_up": 0.05,
+   "hold_steps": 5,
+   "window": 400
+  },
+  "disc": {
+   "hidden": [
+    512,
+    256
+   ],
+   "lr": 0.0001,
+   "gp": 10.0,
+   "wd": 0.0001,
+   "logit_reg": 0.05,
+   "updates": 2,
+   "batch": 4096,
+   "buffer": 262144,
+   "demo_noise": 0.05,
+   "reward_max": 1.5
+  },
+  "voc_kd": 5.0,
+  "w_touch": 0.0,
+  "amp_aug": 0.4,
+  "post_reach": "mean",
+  "w_stab": 10.0,
+  "ref": "skills/data/video_regrasp_cwf_ref.npz",
+  "tips": {
+   "success": false,
+   "w_hold": 0.0,
+   "palm": false
+  },
+  "ref_mode": "track",
+  "ax_sign_split": true,
+  "w_goal": 0.0,
+  "style_still_zero": true,
+  "skills8": "skills/data/skill8f_labels_50hz.npz",
+  "ref_pad_s": 1.0,
+  "stab_mode": "always",
+  "stab_on_succ": 0.3,
+  "stab_ramp_its": 300,
+  "tips_off_hook": true,
+  "amp_vel": true,
+  "ro_split_deg": 1000.0,
+  "spec": {
+   "rew": {
+    "w_acc": 3.0,
+    "w_wrist": 3.0,
+    "q_wide_deg": 25.0,
+    "w_obj_ax": 20.0,
+    "ax_lin_mm": 80.0,
+    "ax_s_mm": 6.0,
+    "fgoal_mode": "sum",
+    "w_fg_pose": 25.0,
+    "w_fg_q": 25.0,
+    "fg_ramp_s": 2.7,
+    "s_goal_wide_mm": 40.0,
+    "s_goal_wide_deg": 30.0
+   }
+  },
+  "stab_ref": "skills/data/video_regrasp_cwf_vol.npz",
+  "stab_floor": 2.0
+ },
+ "deployable": true,
+ "init_ckpt": "../runs/kin_p01L4ihgVRF_left_g3/final.pt",
+ "warm_action_std": 0.06,
+ "min_action_std": 0.03
+}

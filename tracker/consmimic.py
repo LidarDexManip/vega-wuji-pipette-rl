@@ -21,12 +21,15 @@ rsl_rl 5.5 PPO of train_tracker.py (config key "consmimic"; absent -> nothing ch
            the grip slides") 'returns' (default: v^g = the PPO critic's return target, i.e. every non-style term; dominated by alive / contacts,
            so in kin_p01L4g5cm the constraint never fired while the pipette fell to 50 deg) | 'goal': v^g = the batch mean of the per-step goal
            reward only (w_goal x reward_scale x r^G, set by the reward hook into last_goal). The task ADVANTAGE stays the PPO one (all non-style terms).
+  voc_reset_step (12-09) reset v* only after VOC moved >= this much since the last reset (0 = at any change, the 11-26 behaviour).
+  ihg style (12-09) train_tracker routes the in-hand-goal module's conditional AMP term (ihg w_style x t_b2_style) into the style stream when there
+           is no tracker-level "amp" (skills/inhand_goal.py runs).
 Logged (progress.jsonl / wandb train/*): cm_sigma, cm_lambda, cm_vg, cm_vstar, cm_vg_over_vstar, cm_vs_return, cm_style_value_loss, cm_warmup."""
 import copy
 import torch
 
 DEF = dict(alpha=.9, warmup_its=300, lambda_init=0., lambda_lr=.5, lambda_max=3., ema=.9, vstar_every=10, reset_on_voc=True,
-           critic_lr=1e-3, epochs=5, mini_batches=4, max_grad_norm=1., task_value='returns')
+           critic_lr=1e-3, epochs=5, mini_batches=4, max_grad_norm=1., task_value='returns', voc_reset_step=0.)
 
 
 class ConsMimic:
@@ -38,7 +41,7 @@ class ConsMimic:
         self.opt = torch.optim.Adam(self.Vs.parameters(), lr=float(self.cfg['critic_lr']))
         st = alg.storage; T, N = st.num_transitions_per_env, st.num_envs
         self.vs = torch.zeros(T, N, 1, device=self.dev); self.rs = torch.zeros(T, N, 1, device=self.dev); self.Rs = None; self.t = 0
-        self.lam = float(self.cfg['lambda_init']); self.vg_ema = None; self.vstar = None; self.it = 0; self.voc = None; self.last_style = None
+        self.lam = float(self.cfg['lambda_init']); self.vg_ema = None; self.vstar = None; self.it = 0; self.voc = None; self.last_style = None; self.voc_ref = None
         self.last_goal = None; self.g_sum = 0.; self.g_n = 0   # (11-27) task_value 'goal'
         if ws > 1:
             import torch.distributed as dist
@@ -78,11 +81,15 @@ class ConsMimic:
         a = float(self.cfg['ema'])
         self.vg_ema = vg if self.vg_ema is None else a*self.vg_ema+(1.-a)*vg
         W = int(self.cfg['warmup_its'])
-        if self.it == W-1 or (self.it >= W and self.vstar is None): self.vstar = self.vg_ema          # end of the warm-up: v* seeded
+        if self.it == W-1 or (self.it >= W and self.vstar is None): self.vstar = self.vg_ema; self.voc_ref = voc          # end of the warm-up: v* seeded
         elif self.it >= W:
-            if self.cfg['reset_on_voc'] and self.voc is not None and voc != self.voc: self.vstar = self.vg_ema   # task changed (VOC level)
+            # (12-09) voc_reset_step > 0: reset v* only once VOC has moved that far since the last reset (a linear VOC schedule changes it every
+            # iteration: v* <- v every iteration made the constraint always met and lambda sank to the floor = style-only); 0 = any change
+            ref_ = self.voc_ref if self.voc_ref is not None else self.voc
+            if self.cfg['reset_on_voc'] and self.voc is not None and voc != self.voc and abs(voc-ref_) >= float(self.cfg['voc_reset_step']): self.vstar = self.vg_ema; self.voc_ref = voc   # task changed (VOC level)
             elif (self.it-W) % int(self.cfg['vstar_every']) == 0: self.vstar = max(self.vstar, self.vg_ema)    # Eq. 9
-            gap = (self.vg_ema-float(self.cfg['alpha'])*self.vstar)/max(abs(self.vstar), 1e-3)
+            # (12-09) sign-safe: v >= v* - (1 - alpha)|v*| (= alpha v* for v* > 0; for a negative v* alpha v* would demand MORE than v*)
+            gap = (self.vg_ema-(self.vstar-(1.-float(self.cfg['alpha']))*abs(self.vstar)))/max(abs(self.vstar), 1e-3)
             self.lam = max(-float(self.cfg['lambda_max']), min(float(self.cfg['lambda_max']), self.lam-float(self.cfg['lambda_lr'])*gap))
         self.voc = voc
         s = self.sigma(); st.advantages = s*st.advantages+(1.-s)*As
@@ -109,8 +116,9 @@ class ConsMimic:
         return {'cm_style_value_loss': tot/(E_*M_)}
 
     def state_dict(self):
-        return {'Vs': self.Vs.state_dict(), 'opt': self.opt.state_dict(), 'lam': self.lam, 'vg_ema': self.vg_ema, 'vstar': self.vstar, 'it': self.it, 'voc': self.voc, 'cfg': self.cfg}
+        return {'Vs': self.Vs.state_dict(), 'opt': self.opt.state_dict(), 'lam': self.lam, 'vg_ema': self.vg_ema, 'vstar': self.vstar, 'it': self.it, 'voc': self.voc, 'cfg': self.cfg, 'voc_ref': self.voc_ref}
 
     def load_state_dict(self, s):
         self.Vs.load_state_dict(s['Vs']); self.opt.load_state_dict(s['opt'])
         for k in ('lam', 'vg_ema', 'vstar', 'it', 'voc'): setattr(self, k, s[k])
+        self.voc_ref = s.get('voc_ref')

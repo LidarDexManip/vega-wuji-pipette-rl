@@ -295,11 +295,13 @@ def arm_command(env, cmd):
     cmd = cmd.clone(); cmd[:, ia] = env.x_tick; return cmd
 
 
-def contacts(env, alpha=None, rest_plunger=False):
+def contacts(env, alpha=None, rest_plunger=False, excl=None):
     """Hand-link contacts on their own side's object with normal force > alpha (default force_alpha) x object weight: per link (N, L) mask and
     force-weighted mean contact point in the object frame, plus the raw contacts (normal, position, world, side).
     rest_plunger (11-08): points on the plunger are taken with the plunger stroke undone (on the plunger as if at rest), so pressing the plunger
-    does not count as the thumb moving relative to the other fingers."""
+    does not count as the thumb moving relative to the other fingers.
+    excl (12-10): (link mask (L,), geom mask (ngeom,)) bool tensors: contacts of a masked link with a masked object geom are ignored (the fingertips
+    on the pipette hook: the user's rule that every fingertip must touch the body or the plunger, the hook alone does not count)."""
     n = int(env.nacon.reshape(-1)[0]); N = env.num_envs; L = env.x_L; dev = env.device
     cur = torch.zeros(N, L, dtype=torch.bool, device=dev); pts = torch.zeros(N, L, 3, device=dev); wsum = torch.zeros(N, L, device=dev)
     empty = (cur, pts, (torch.zeros(0, 3, device=dev), torch.zeros(0, 3, device=dev), torch.zeros(0, dtype=torch.long, device=dev), torch.zeros(0, dtype=torch.long, device=dev)))
@@ -308,6 +310,7 @@ def contacts(env, alpha=None, rest_plunger=False):
     l0, l1 = env.x_gl[g[:, 0]], env.x_gl[g[:, 1]]; s0, s1 = env.x_gs[g[:, 0]], env.x_gs[g[:, 1]]
     link = torch.where(l0 >= 0, l0, l1); side = torch.where(l0 >= 0, s1, s0); sgn = torch.where(l0 >= 0, 1., -1.)
     ok = (link >= 0) & (side >= 0); ok = ok & (env.x_lside[link.clamp_min(0)] == side)
+    if excl is not None: ok = ok & ~(excl[0][link.clamp_min(0)] & excl[1][torch.where(l0 >= 0, g[:, 1], g[:, 0])])
     thr = (env.xcfg['force_alpha'] if alpha is None else alpha)*env.x_mass*9.81; ok = ok & (f > thr[side.clamp_min(0)])
     if not ok.any(): return empty
     og = torch.where(l0 >= 0, g[:, 1], g[:, 0])[ok]                    # the object-side geom of each contact
@@ -691,12 +694,13 @@ def tip_state(env, pt=None):
 def obs_extra(env, k, offsets):
     """(11-12) teacher observation (extras.tip.obs): tip / axis in the tube frame, then per offset frame the reference tip minus the tip (scaled,
     clipped) and the alignment gate; 6 + 4 x len(offsets) values"""
-    T = getattr(env, 'x_tip', None)
-    if T is None or not T['cfg'].get('obs'): return []
+    T = getattr(env, 'x_tip', None); zsk = getattr(env, 'x_skill_z', None)
+    zl = [zsk] if zsk is not None else []   # (12-03) skills/skill_llc.py: the commanded skill latent z (time-free skill LLC), last in the observation
+    if T is None or not T['cfg'].get('obs'): return zl
     rel, ax = tip_state(env); s = float(T['cfg']['obs_scale_mm'])*1e-3; cl = float(T['cfg']['obs_clip']); last = env.nframes-1; out = [(rel/s).clamp(-cl, cl), ax]
     for o in offsets:
         j = (k+o*env.frame_step).clamp(max=last); out += [((T['ref'][j]-rel)/s).clamp(-cl, cl), T['gate'][j, None].float()]
-    return out
+    return out+zl
 
 
 # ---------------------------------------------------------------- (11-12) external pushes on the hands (user: "external perturbation to the hand
@@ -966,7 +970,8 @@ def holder_init(env):
         assert env.x_scan['n'] > 0, 'scan bank has no rows for these hole pairs'
     env.x_arm_side = {'L': torch.as_tensor([i for i, n in enumerate(env.action_names) if n.startswith('L_arm')], device=dev),
                       'R': torch.as_tensor([i for i, n in enumerate(env.action_names) if n.startswith('R_arm')], device=dev)}
-    env.x_carrier_q = torch.as_tensor([int(m.jnt_qposadr[m.joint(j).id]) for j in ('pc_x', 'pc_y', 'pc_z', 'pc_rx', 'pc_ry', 'pc_rz')], device=dev)
+    import mujoco as _mj   # (12-14) a scene without the plunger carrier's own joints (ONiLAB pipette: one rigid body, skills/make_onilab_rl_task.py): nothing to move with the holder
+    env.x_carrier_q = torch.as_tensor([int(m.jnt_qposadr[m.joint(j).id]) for j in ('pc_x', 'pc_y', 'pc_z', 'pc_rx', 'pc_ry', 'pc_rz')], device=dev) if _mj.mj_name2id(m, _mj.mjtObj.mjOBJ_JOINT, 'pc_x') >= 0 else None
     env.x_carrier_b = m.body('plunger_carrier').id
     env.x_hdelta = torch.zeros(env.num_envs, env.nu, device=dev)
     planner_init(env); wcv_init(env)
@@ -1593,16 +1598,17 @@ def holder_reset(env, ids, frames):
         if hs is not None and hs.get('tilt') is not None: q[:, a+3:a+7] = _qmul(_tilt_q(h['w'][frames], hs['tilt'][ids]), q[:, a+3:a+7])   # (11-17 b) R = R_tilt Rz
         if nm == 'stand' and Ha is not Hs: q[:, a+2] += (1-h['w'][frames])*env.base_offz[ids]   # (11-17 b) a lifted pipette moves with the hand (base offset)
     # plunger carrier (slides x y z, hinges x y z in that order): follow the pipette's transform
-    T = Hs['stand']; cq = env.x_carrier_q; c = q[:, cq]
-    ca, sa, cb, sb, cc, sc = torch.cos(c[:, 3]), torch.sin(c[:, 3]), torch.cos(c[:, 4]), torch.sin(c[:, 4]), torch.cos(c[:, 5]), torch.sin(c[:, 5])
-    Rx = torch.zeros(n, 3, 3, device=dev); Rx[:, 0, 0] = 1; Rx[:, 1, 1] = ca; Rx[:, 1, 2] = -sa; Rx[:, 2, 1] = sa; Rx[:, 2, 2] = ca
-    Ry = torch.zeros(n, 3, 3, device=dev); Ry[:, 1, 1] = 1; Ry[:, 0, 0] = cb; Ry[:, 0, 2] = sb; Ry[:, 2, 0] = -sb; Ry[:, 2, 2] = cb
-    Rz = torch.zeros(n, 3, 3, device=dev); Rz[:, 2, 2] = 1; Rz[:, 0, 0] = cc; Rz[:, 0, 1] = -sc; Rz[:, 1, 0] = sc; Rz[:, 1, 1] = cc
-    Rn = T[:, :3, :3]@(Rx@Ry@Rz); pc = env.xpos[ids, env.x_carrier_b] if False else None
-    c[:, 3] = torch.atan2(-Rn[:, 1, 2], Rn[:, 2, 2]); c[:, 4] = torch.asin(Rn[:, 0, 2].clamp(-1, 1)); c[:, 5] = torch.atan2(-Rn[:, 0, 1], Rn[:, 0, 0])
-    p = c[:, :3]; c[:, :3] = (T[:, :3, :3]@p[..., None])[..., 0]+T[:, :3, 3]          # slides are world-aligned from the world origin
-    if Ha is not Hs: c[:, 2] += (1-env.x_hold['stand']['w'][frames])*env.base_offz[ids]   # (11-17 b) with the pipette
-    q[:, cq] = c
+    if env.x_carrier_q is not None:
+        T = Hs['stand']; cq = env.x_carrier_q; c = q[:, cq]
+        ca, sa, cb, sb, cc, sc = torch.cos(c[:, 3]), torch.sin(c[:, 3]), torch.cos(c[:, 4]), torch.sin(c[:, 4]), torch.cos(c[:, 5]), torch.sin(c[:, 5])
+        Rx = torch.zeros(n, 3, 3, device=dev); Rx[:, 0, 0] = 1; Rx[:, 1, 1] = ca; Rx[:, 1, 2] = -sa; Rx[:, 2, 1] = sa; Rx[:, 2, 2] = ca
+        Ry = torch.zeros(n, 3, 3, device=dev); Ry[:, 1, 1] = 1; Ry[:, 0, 0] = cb; Ry[:, 0, 2] = sb; Ry[:, 2, 0] = -sb; Ry[:, 2, 2] = cb
+        Rz = torch.zeros(n, 3, 3, device=dev); Rz[:, 2, 2] = 1; Rz[:, 0, 0] = cc; Rz[:, 0, 1] = -sc; Rz[:, 1, 0] = sc; Rz[:, 1, 1] = cc
+        Rn = T[:, :3, :3]@(Rx@Ry@Rz); pc = env.xpos[ids, env.x_carrier_b] if False else None
+        c[:, 3] = torch.atan2(-Rn[:, 1, 2], Rn[:, 2, 2]); c[:, 4] = torch.asin(Rn[:, 0, 2].clamp(-1, 1)); c[:, 5] = torch.atan2(-Rn[:, 0, 1], Rn[:, 0, 0])
+        p = c[:, :3]; c[:, :3] = (T[:, :3, :3]@p[..., None])[..., 0]+T[:, :3, 3]          # slides are world-aligned from the world origin
+        if Ha is not Hs: c[:, 2] += (1-env.x_hold['stand']['w'][frames])*env.base_offz[ids]   # (11-17 b) with the pipette
+        q[:, cq] = c
     wcv_reset(env, ids, frames, q)   # (12-02) wcv start: arm / fingers at the real start pose over the pipette, command path from it
     env.qpos[ids] = q
 

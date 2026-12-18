@@ -19,6 +19,7 @@ p.add_argument('--takeover', type=int, help='(11-20) with --student AND --ckpt T
                'driven by the teacher (does the teacher recover from the student\'s states?)')
 p.add_argument('--depth-ablate', choices=['zero', 'freeze', 'shuffle', 'shuffle_pre', 'shuffle_post'], help='(12-02) depth student: camera ablation as in eval_pickup')
 p.add_argument('--ablate-split', type=int, default=330)
+p.add_argument('--save-tick', action='store_true', help='(12-03) also save the streamed arm target before the lag model (env.x_tickq, arm actuators env.x_arm) per step: the executed command of a rollout, for skills/build_b2_refs.py')
 p.add_argument('--zero-act', nargs='+', default=[], help='(11-20) counterfactual: the policy action of every actuator whose name starts with one of '
                'these prefixes is set to 0 (that joint follows the reference command), e.g. r_middle_finger_')
 a0 = p.parse_args(); C = json.loads(a0.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a0.config.parent/x)).resolve(); task = rel(C['task']) if not C['task'].startswith('../../tasks') or (a0.config.parent/C['task']).exists() else (HERE.parent/C['task'][6:]).resolve()
@@ -72,6 +73,7 @@ dev = env.device; env.reset_envs(torch.ones(N, dtype=torch.bool, device=dev), fr
 if env.obs_mode == 'deployable': env._observe_deployable()
 nfr = env.nframes; qs = [env.qpos.cpu().numpy().copy()]; fr = [env.frame.cpu().numpy().copy()]; ff = np.full(N, -1); aux_err = []
 vs = [env.qvel.cpu().numpy().copy()]; cs = [env.ctrl.cpu().numpy().copy()]
+tks = [env.ctrl[:, env.x_arm].cpu().numpy().copy()] if a0.save_tick else None
 _hs = (getattr(env, 'x_hold', None) or {}).get('stand'); _hs = getattr(env, 'x_cvest', None) or _hs; est = [(_hs['dm'].cpu().numpy().copy(), _hs['thm'].cpu().numpy().copy())] if _hs is not None else None   # (12-02) live CV / stand estimate per step
 G_ = (C['extras'].get('event_gate') or {}); n_steps = (nfr-1)//env.frame_step+int(round(float(G_.get('cap_s', 0.))/.02))*len(G_.get('events', []))+(int(math.ceil(max(0, env.x_wcv['wk'])*(1./env.x_wcv['wrate']-1.)/env.frame_step))+2 if getattr(env, 'x_wcv', None) is not None and env.x_wcv.get('wk') is not None else 0)   # (11-18) gate holds
 for i in range(n_steps):
@@ -89,7 +91,9 @@ for i in range(n_steps):
     qs.append(env.qpos.cpu().numpy().copy()); fr.append(k.copy())
     if est is not None: est.append((_hs['dm'].cpu().numpy().copy(), _hs['thm'].cpu().numpy().copy()))
     if a0.full: vs.append(env.qvel.cpu().numpy().copy()); cs.append(env.ctrl.cpu().numpy().copy())
+    if tks is not None: tks.append(env.x_tickq.cpu().numpy().copy())
 ext = dict(qvel=np.array(vs), ctrl=np.array(cs)) if a0.full else {}
+if tks is not None: ext['arm_tickq'] = np.array(tks); ext['arm_idx'] = env.x_arm.cpu().numpy()
 if est is not None: ext['stand_dm_t'] = np.array([e[0] for e in est]); ext['stand_thm_t'] = np.array([e[1] for e in est])   # (12-02) at the state of qpos[i]
 if aux_err: ext["aux_err_mm"] = np.array(aux_err)   # (11-20) aux_err_mm[i] is at the state of qpos[i] (frame[i])
 # (11-17) per-world conditions of this recording (one reset at the start): DR vector, robot base height, arm lag, holder placement and its measured value

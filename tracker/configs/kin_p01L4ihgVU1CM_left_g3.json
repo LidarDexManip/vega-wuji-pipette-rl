@@ -1,0 +1,515 @@
+{
+ "task": "../../tasks/task_p01L4vtec_left_take4",
+ "out": "../runs/kin_p01L4ihgVU1CM_left_g3",
+ "num_envs": 4096,
+ "max_env_steps": 400000000.0,
+ "wall_hours": 36.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": {
+  "kp_g1": [
+   0.5,
+   2.0
+  ],
+  "kv_g1": [
+   0.7,
+   1.4
+  ],
+  "kv_g1_x_sqrt_kp": [
+   0.95,
+   1.4
+  ],
+  "arm_delay_ticks": [
+   3,
+   6
+  ],
+  "arm_tau_j34": [
+   0.025,
+   0.05
+  ],
+  "arm_tau_other": [
+   0.15,
+   0.45
+  ],
+  "arm_ff_j34": [
+   0.85,
+   1.0
+  ],
+  "arm_ff_other": [
+   0.58,
+   0.75
+  ],
+  "joint_offset_g1": 0.01,
+  "kp_hand": [
+   0.75,
+   1.25
+  ],
+  "kv_hand": [
+   0.75,
+   1.25
+  ],
+  "frictionloss_hand": [
+   0.008,
+   0.04
+  ],
+  "joint_offset_hand": 0.02,
+  "friction_hand_object": [
+   0.4,
+   2.3333
+  ],
+  "torsion_hand_object": [
+   0.005,
+   0.15
+  ],
+  "friction_pipette_tube": [
+   0.7,
+   1.3
+  ],
+  "object_mass": [
+   0.8,
+   1.2
+  ],
+  "pipette_diameter": [
+   0.9,
+   1.1
+  ]
+ },
+ "init_std": 0.2,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.0,
+   "elbow_height": 0.0,
+   "joint_margin": 0.0,
+   "finger_jerk": 0.0,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 1800.0,
+   "goal": 0.0,
+   "smooth": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 3.48,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 3.48,
+   "radial_from_s": 3.48,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 5.23,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "to_s": 5.0
+  },
+  "term_relax": {
+   "from_s": 0.0,
+   "to_s": 99.0,
+   "drop_dist_m": 0.18,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 0.0
+  },
+  "min_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 99.0
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.43,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "perturb": {
+   "rate_hz": 0.2,
+   "force_n": [
+    2.0,
+    15.0
+   ],
+   "torque_nm": [
+    0.0,
+    0.5
+   ],
+   "dur_s": [
+    0.1,
+    0.4
+   ],
+   "bodies": [
+    "right_wrist"
+   ],
+   "start_delay_s": 0.5,
+   "scale": 1.0
+  }
+ },
+ "seed": 803,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 1.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.3,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 2.0,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": [
+   50000000.0,
+   200000000.0
+  ],
+  "fine_ramp_steps": null,
+  "timefree": {
+   "horizon_s": 4.22,
+   "scale": {
+    "R_arm": 0.03,
+    "r_": 1.5
+   },
+   "delta": {
+    "R_arm": 0.002,
+    "r_": 0.05
+   }
+  }
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "12-09 VU1CM (the user's 'DOWN1-CM', the other direction): vertical UP in the user's convention (the hand moves up the pipette towards the plunger, the pipette slides tip-ward through the fist). Starts = UP1's 154 random CSV grips (make_slide_goals --seed 1); goals slid +10..+30 mm (761, skills/data/vup_rand); reference catref_vup (vertical_16 9.54-10.78 s, x0.5 gait) as ff_delta; AMP labels skill8h (hand convention -> category 'up'); contact volume vup_rand_vol; ConsMimic as VD1CM (alpha 0.9, 300-it warm-up, lambda_max 1.5, voc_reset_step 0.1, sign-safe constraint). Everything else = VD1CM / UP1.",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4ihgVU1CM_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "inhand_goal",
+   "dr",
+   "lagwide",
+   "left",
+   "teacher",
+   "timefree",
+   "basic_pose_starts",
+   "wrist_fixed",
+   "single_motion",
+   "cond_amp",
+   "amp_aug",
+   "style20",
+   "demo_ref",
+   "csv_pose_ref",
+   "tips_final",
+   "axial_family",
+   "goal_reward",
+   "ref_ff",
+   "goalrew_v2",
+   "amp_obj",
+   "rel_motion_amp"
+  ]
+ },
+ "reward_print_every": 10,
+ "max_action_std": 0.5,
+ "nonfinite_per_1e8": 200,
+ "actor_out_init_scale": 0.01,
+ "ihg": {
+  "starts": "skills/data/vup_rand_start.npz",
+  "goals": "skills/data/vup_rand_goal.npz",
+  "encoder": "skills/runs/sl4_rel_amp_final/model.pt",
+  "series": "skills/data/skill4obj_series_50hz.npz",
+  "horizon_s": 4.22,
+  "levels": [
+   [
+    "ax_pos"
+   ]
+  ],
+  "window_its": 10,
+  "w_kernel": 0.0,
+  "w_dda": 0.2,
+  "w_style": 20.0,
+  "w_lat": 0.0,
+  "lat_margin": 2.5,
+  "lat_sigma2": 4.0,
+  "amp_k": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "achieve": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 2.0,
+   "min_deg": 10.0,
+   "steps": 10
+  },
+  "success": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 2.0,
+   "min_deg": 10.0,
+   "wrist_mm": 15.0,
+   "wrist_deg": 15.0
+  },
+  "dexgo": {
+   "s_p": 0.01,
+   "s_pc": 0.005,
+   "s_r_deg": 10.0,
+   "kappa_p": 5.0,
+   "kappa_r": 1.5,
+   "dq_deg": 8.0,
+   "sq_deg": 15.0,
+   "sigma0": {
+    "ax_pos": 7.0,
+    "ax_neg": 7.0
+   },
+   "sigma_min": 0.5,
+   "anneal": 0.8,
+   "eta": 0.4,
+   "eta_up": 0.05,
+   "hold_steps": 5,
+   "window": 400
+  },
+  "disc": {
+   "hidden": [
+    512,
+    256
+   ],
+   "lr": 0.0001,
+   "gp": 10.0,
+   "wd": 0.0001,
+   "logit_reg": 0.05,
+   "updates": 2,
+   "batch": 4096,
+   "buffer": 262144,
+   "demo_noise": 0.05,
+   "reward_max": 1.5
+  },
+  "voc_kd": 5.0,
+  "w_touch": 0.0,
+  "amp_aug": 0.4,
+  "post_reach": "mean",
+  "ax_dir_split": false,
+  "w_stab": 20.0,
+  "ref": "skills/data/catref_vup_ref.npz",
+  "tips": {
+   "success": true,
+   "w_hold": 0.0,
+   "palm": false
+  },
+  "ref_mode": "ff_delta",
+  "ax_sign_split": true,
+  "w_goal": 0.0,
+  "goalrew": {
+   "parts": {
+    "inhand": 6.0,
+    "wrist": 4.0,
+    "cgraph": 8.0,
+    "imesh": 4.0,
+    "touch": 3.0
+   },
+   "held_dist_m": 0.14,
+   "inhand_pos_sigma_mm": [
+    3.0,
+    10.0,
+    30.0,
+    100.0
+   ],
+   "inhand_rot_sigma_deg": [
+    5.0,
+    10.0,
+    30.0
+   ],
+   "wrist_pos_sigma_mm": [
+    5.0,
+    20.0
+   ],
+   "wrist_rot_sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "cgraph_pos_sigma_mm": [
+    10.0,
+    30.0,
+    100.0
+   ],
+   "cgraph_rot_sigma_deg": [
+    15.0,
+    45.0,
+    120.0
+   ],
+   "imesh_kappa": 30.0,
+   "imesh_n_obj": 50,
+   "imesh_sigma_mm": [
+    3.0,
+    10.0,
+    30.0
+   ],
+   "mode": "rel",
+   "rel": {
+    "parts": {
+     "pos": 1.0,
+     "rot": 1.0,
+     "cgraph": 1.0,
+     "fingers": 1.0
+    },
+    "units": {
+     "pos_mm": 5.0,
+     "rot_deg": 10.0,
+     "cgraph_mm": 5.0,
+     "fingers_rad": 0.1
+    },
+    "parts_by_cat": {},
+    "d0_min": 1.0,
+    "sigma": 0.25,
+    "w_near": 60.0,
+    "w_prog": 3000.0,
+    "d_cap": 3.0,
+    "contact_mult": true,
+    "match_palm": false,
+    "wrist_mm": 10.0,
+    "wrist_deg": 10.0,
+    "w_wrist": 10.0,
+    "cap": 4.0
+   }
+  },
+  "amp_obj": {
+   "k": [
+    8,
+    16,
+    32
+   ]
+  },
+  "style_still_zero": true,
+  "skills8": "skills/data/skill8h_labels_50hz.npz",
+  "ref_pad_s": 1.0,
+  "stab_ref": "skills/data/vup_rand_vol.npz",
+  "stab_mode": "near",
+  "stab_on_succ": 0.3,
+  "stab_ramp_its": 300
+ },
+ "consmimic": {
+  "alpha": 0.9,
+  "warmup_its": 300,
+  "lambda_max": 1.5,
+  "lambda_lr": 0.5,
+  "voc_reset_step": 0.1,
+  "task_value": "returns"
+ }
+}

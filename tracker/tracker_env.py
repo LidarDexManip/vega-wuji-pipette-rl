@@ -302,7 +302,8 @@ class BimanualGpuEnv(VR.BimanualGpuEnv):
         if self.dr is not None and self.a_buf is not None:
             self.a_buf = torch.roll(self.a_buf, 1, 0); self.a_buf[0] = r; rapp = self.a_buf[self.adelay, self.world]
         k = self.frame.clamp(max=self.nframes-1); X.holder_step(self, k); X.servo_step(self, k)
-        X.begin_step(self, rapp, self.frame*self.per_frame); X.perturb_step(self)
+        # (12-04) tf_ff_base (skills/b2_residual.py, a moving base command): the arm streamer interpolates / feeds forward the full command's slope
+        X.begin_step(self, rapp+self.tf_base if getattr(self, 'tf_ff_base', False) else rapp, self.frame*self.per_frame); X.perturb_step(self)
         cmd = self.tf_base+rapp
         for s in range(self.substeps):
             self.x_sub = s
