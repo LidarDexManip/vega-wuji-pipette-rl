@@ -1,0 +1,73 @@
+{
+ "_note": "H136GS3e50 = estimator-only run for the noisy-pose line: the RL-fine-tuned command network of stu_H136GS3r1 iteration 200 is FROZEN (freeze_cmd), a new estimator network is trained from scratch with the target (1 - kappa) * (wait added in the last control step) + kappa * (true wait now - own last estimate), kappa = 0.50 (kappa 0 = the pure rate target, 1 = the corr target of GS3b / GS3r1). Reason (12-23, 544 nominal worlds seed 8, command network of GS3r1 it 100): corr estimator 94.3 %, rate estimator (local, 4096 worlds) 95.2 %, true index fed 96.0 %; the rate estimator halves the false waits but drifts for the rest of the episode once it is off (grasp-to-pinch takes 10-15: 17 / 24 vs 22 / 24 with corr). Pipette pose noise 2 mm / 2 deg as in GS3b / GS3r1 (the default). The resulting checkpoint = GS3r1 it 200 command network + the new estimator, evaluable by skills/eval_ihg_student.py.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS3e50",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 51,
+ "wall_hours": 3.0,
+ "max_iters": 240,
+ "lr": 0.001,
+ "lr_end": 0.0001,
+ "lr_iters": 240,
+ "beta_iters": 1,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 80,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  15,
+  40
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.001,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0,
+  "kappa": 0.5
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS3e50",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_only",
+   "kappa_0.5"
+  ]
+ },
+ "init": "tracker/runs/stu_H136GS3r1/student_200.pt",
+ "freeze_cmd": true
+}

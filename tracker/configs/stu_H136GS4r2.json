@@ -1,0 +1,58 @@
+{
+ "_note": "H136GS4r2 = H136GS4r1 (student-alone RL of the equal-information goal-only student) continued from its iteration 400 with 25 % of the training worlds on the NOMINAL physics (nom_frac 0.25, skills/ihg_student.py nominal_worlds). Reason (12-23): the nominal evaluation runs physics nobody trained in (no arm lag model, scene values everywhere) - neither the student nor the teacher, whose nominal failures sit in a few knife-edge clips (99: 0 / 36, 71: 16, 92: 19, 21: 23, 27: 25, 73: 26, 120: 26 = 117 of its 157 nominal failures on 4896 worlds). Distillation with nominal worlds (GS4n it 100) moves the student onto the teacher's weak clips but below it there (73: 1 / 12, 71: 2 / 12): imitation of a marginal teacher; only the student's own RL in nominal worlds can pass it. Fork: actor, frozen estimator, critic and log std from GS4r1 student_400; 20 critic-only iterations (the critic meets the nominal worlds), anchor weight stays at GS4r1's floor 0.2, lr starts at 1e-7 (where GS4r1's KL rule held it).",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS4r2",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 50,
+ "wall_hours": 10.0,
+ "max_iters": 1500,
+ "steps_per_iter": 24,
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "rl": {
+  "init_student": "tracker/runs/stu_H136GS4r2/init_GS4r1_student_400.pt",
+  "teacher_state": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/b2_latest.json",
+  "lr": 1e-07,
+  "lr_min": 1e-07,
+  "lr_max": 3e-05,
+  "desired_kl": 0.01,
+  "critic_warmup": 20,
+  "bc_w": 0.2,
+  "bc_w_end": 0.2,
+  "bc_decay_iters": 300,
+  "bc_e_max": 0.5,
+  "std_f_rad": 0.015,
+  "std_a_rad": 0.001,
+  "minibatch": 16384,
+  "epochs": 4,
+  "init_critic": true
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS4r2",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "student_rl",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "nominal_worlds"
+  ]
+ },
+ "nom_frac": 0.25
+}

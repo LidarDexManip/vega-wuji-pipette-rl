@@ -1,0 +1,58 @@
+{
+ "_note": "H136GS6r = the GS4r3 recipe (RL with 25 % nominal worlds from an ANNEALED distilled student) on the 2x wide student stu_H136GS6 (command network [2048, 2048, 1024, 512], 600 distillation iterations, lr 1e-3 -> 5e-5). Purpose: does the wider command network add anything once the RL stage is on top (GS4r3 it 300 = teacher level at 136 x 36 on two seeds: 98.6 / 96.9 and 98.5 / 96.8). Init = GS6 final checkpoint with the critic + log std of stu_H136GS4r3 attached (merge_rl.py; the critic input does not depend on the command network width); 20 critic-only iterations, anchor weight 0.2 flat, lr from 1e-7. (12-23: GS6 it 600 at 136 x 36 seed 9 = 97.4 / 96.8 against 97.6 / 96.3 for GS4 it 700 = +20 randomised worlds, so the RL stage is run after all; critic from GS4r3 student_500; 500 iterations.)",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS6r",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 54,
+ "wall_hours": 10.0,
+ "max_iters": 500,
+ "steps_per_iter": 24,
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "rl": {
+  "init_student": "tracker/runs/stu_H136GS6r/init_GS6_600_critic_GS4r3_500.pt",
+  "teacher_state": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/b2_latest.json",
+  "lr": 1e-07,
+  "lr_min": 1e-07,
+  "lr_max": 3e-05,
+  "desired_kl": 0.01,
+  "critic_warmup": 20,
+  "bc_w": 0.2,
+  "bc_w_end": 0.2,
+  "bc_decay_iters": 300,
+  "bc_e_max": 0.5,
+  "std_f_rad": 0.015,
+  "std_a_rad": 0.001,
+  "minibatch": 16384,
+  "epochs": 4,
+  "init_critic": true
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS6r",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "student_rl",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "nominal_worlds"
+  ]
+ },
+ "nom_frac": 0.25
+}

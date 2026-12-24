@@ -1,0 +1,11 @@
+{
+ "_note": "H136GS1 = GOAL-ONLY student of the in-hand teacher H136WMn2 (checkpoint 8,004,698,112), DAgger distillation (skills/train_ihg_student.py, skills/ihg_student.py). User 12-22 (typed in the teacher session, relayed): 'start student policy training and don't stop refining until it can reach similar teach[er] policy performance. Only gives the final goal and don't provide reference trajectory'. Student input = state + the final goal only (final pipette pose in the hand, final finger joints, total roll, final wrist pose relative to the start) + short history + elapsed time; output = the total command of the 27 actuators (arm 7 as change from the start command, fingers 20 absolute); label = the teacher's total command at the same state. Clips = the 136 evaluation clips (video_h136b), drawn class-uniform and inside a class by the student's own failure rate; the teacher's randomisation + pushes. Episodes: teacher-driven with probability beta (1 -> 0.15 over 100 iterations), else student-driven from a random hand-over time (50 %) or from the start.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS1",
+ "family": {"ref": "skills/data/video_h136b_ref.npz", "goals": "skills/data/video_h136b_goal.npz", "starts": "skills/data/video_h136b_start.npz", "stab_ref": "skills/data/video_h136b_vol.npz"},
+ "num_envs": 16384, "seed": 31, "wall_hours": 10.0, "max_iters": 3000, "lr": 0.001, "lr_end": 0.0001, "lr_iters": 1500,
+ "beta_iters": 100, "beta_min": 0.15, "p_mid": 0.5, "steps_per_iter": 24, "buffer_iters": 8, "epochs": 2.0, "minibatch": 16384,
+ "hidden": [1024, 1024, 512, 256], "ckpt_iters": 100, "latest_minutes": 5.0,
+ "wandb": {"mode": "offline", "project": "vega-pipette", "name": "stu_H136GS1", "group": "p01_left", "tags": ["ihg", "student", "goal_only", "dagger", "h136", "left", "glove", "onilab"]}
+}

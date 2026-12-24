@@ -1,0 +1,54 @@
+{
+ "_note": "H136GS2 = H136GS1 (goal-only student of H136WMn2 8,004,698,112, DAgger) + the student's OWN phase belief. Found 12-23 on GS1 (plateau ~87 % nominal / 89 % randomised at iterations 200-300, teacher 96.8 / 97.0): the teacher's command is the reference at an index that waits while the pipette lags (the progress gate); a goal-only student cannot see that index and follows the clock. On GS1 iteration 300, student-driven worlds: imitation error (normalised, fingers) 0.010 where the index never waited, 0.24 / 0.51 where it had waited 15-40 / >= 40 steps; those 5 % of the samples carry 58 % of the error. On teacher-driven worlds the same student's error is 0.0035. Change: 16 more inputs (the belief it had at the last step / 100, clock minus belief, sin / cos at 7 periods) and 1 more output (the belief's change this step), trained on the teacher's true index minus the belief given (Huber, weight 0.25); on teacher-driven steps the belief is set to the true index, on student-driven steps the student integrates its own output. At evaluation / deployment only its own belief is used; nothing of the reference is read. Also: learning-rate cosine over 800 iterations instead of 1500 (GS1 flattened at lr 9e-4), 1200 iterations. Everything else as GS1.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS2",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 32,
+ "wall_hours": 10.0,
+ "max_iters": 1200,
+ "lr": 0.001,
+ "lr_end": 0.0001,
+ "lr_iters": 800,
+ "beta_iters": 100,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS2",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_belief"
+  ]
+ },
+ "phase": "learned",
+ "phase_w": 0.25,
+ "phase_force": true
+}

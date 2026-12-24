@@ -1,0 +1,58 @@
+{
+ "_note": "H136GS5r = the recipe that brought the equal-information student to the teacher (annealed distillation, then RL with 25 % nominal worlds: GS4 -> GS4r3, 136 x 36 it 400 = 99.2 / 97.1 and 99.5 / 97.1 vs teacher 96.8 / 96.9 and 97.0 / 96.8) applied to the NOISY-POSE student stu_H136GS5 (pipette pose with 2 mm / 2 deg noise per step + three low-pass filtered copies; observer estimator kappa 0.5; lr flat at 1e-4 since it 700; x12: ~94.5 / 95.3). Its input size differs from the GS4 line, so the critic starts fresh: 40 critic-only iterations, anchor weight 1.0 -> 0.2 over 300 iterations (the GS4r1 settings), + nom_frac 0.25. For comparison: the teacher H136WMn2 itself with that pose noise on its error channel = 81.6 / 88.0. (The run was launched with the wandb tag pose_clean copied from GS4r1 by mistake; the tag is corrected here, the run itself uses the noisy pose of its init checkpoint.)",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS5r",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 55,
+ "wall_hours": 10.0,
+ "max_iters": 800,
+ "steps_per_iter": 24,
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "rl": {
+  "init_student": "tracker/runs/stu_H136GS5/student_900.pt",
+  "teacher_state": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/b2_latest.json",
+  "lr": 3e-06,
+  "lr_min": 1e-07,
+  "lr_max": 3e-05,
+  "desired_kl": 0.01,
+  "critic_warmup": 40,
+  "bc_w": 1.0,
+  "bc_w_end": 0.2,
+  "bc_decay_iters": 300,
+  "bc_e_max": 0.5,
+  "std_f_rad": 0.015,
+  "std_a_rad": 0.001,
+  "minibatch": 16384,
+  "epochs": 4
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS5r",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "student_rl",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_noisy",
+   "pose_filter",
+   "nom_frac"
+  ]
+ },
+ "nom_frac": 0.25
+}

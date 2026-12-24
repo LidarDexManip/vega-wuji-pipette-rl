@@ -1,0 +1,76 @@
+{
+ "_note": "H136GS6 = H136GS4 (equal-information two-network goal-only student, rate estimator) from scratch with a 2x WIDER command network: hidden [2048, 2048, 1024, 512] instead of [1024, 1024, 512, 256] (7.4 M instead of 2.0 M weights; the estimator stays [512, 512, 256]). Reason (12-23): the goal-only student must hold all 136 motions in its weights (the teacher reads them from its input); local check at 4096 worlds x 160 iterations with the true index fed: error at fresh student states 0.00162 -> 0.00090, student-driven training success 0.926 -> 0.942 (teacher-driven 0.955). With the true index fed the GS4r1 student is 96.7 / 96.2 vs teacher 96.8 / 96.9 (136 x 36), so the command network is what is left. No nominal worlds here (distillation on nominal worlds lowered the nominal result: GS4n 95.3-95.4 vs GS4 96.2-97.1). Shorter schedule than GS4: lr 1e-3 -> 5e-5 over 500 iterations, 600 in all.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS6",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 52,
+ "wall_hours": 6.0,
+ "max_iters": 600,
+ "lr": 0.001,
+ "lr_end": 5e-05,
+ "lr_iters": 500,
+ "beta_iters": 100,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  2048,
+  2048,
+  1024,
+  512
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  60,
+  120
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.001,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0
+ },
+ "noise": {
+  "obj_mm": 0.0,
+  "obj_deg": 0.0
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS6",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "wide"
+  ]
+ }
+}

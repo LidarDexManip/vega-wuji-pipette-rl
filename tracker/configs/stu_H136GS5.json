@@ -1,0 +1,78 @@
+{
+ "_note": "H136GS5 = the two-network GOAL-ONLY student for the NOISY-pose condition (pipette pose in the student observation with 2 mm / 2 deg noise per control step, as GS3b / GS3r1) with low-pass filtered pose inputs: three running-mean -> exponential averages of the noisy pose (weights 0.5 / 0.25 / 0.1 per step), each given as pose + error to the goal next to the raw noisy ones (my design, 12-23). Reason: the noisy-pose line plateaus at ~94.2 % (GS3r1; true index fed 94.3 / 94.2 -> the command network under pose noise is the limit) while the equal-information student GS4 reaches 95.6 / 95.9 at it 100; local A/B (4096 worlds x 160 its, true index fed): imitation error at student states 0.0052 -> 0.0033 (no noise 0.0016), training success 0.889 -> 0.900 (no noise 0.926). Caveat: the simulated noise is independent per step, which is what a filter removes best; real perception error is correlated. Otherwise the GS4 recipe from scratch; estimator target = rate + 50 % correction (kappa 0.5; estimator-only runs on GS3r1 it 200: corr 94.5 / 93.8, kappa 0 93.6 / 93.1, 0.25 94.3 / 93.7, 0.5 94.7 / 93.1 = no difference in success, kappa 0.5 best on grasp-to-pinch takes 10-15).",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS5",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 46,
+ "wall_hours": 10.0,
+ "max_iters": 1100,
+ "lr": 0.001,
+ "lr_end": 0.0001,
+ "lr_iters": 700,
+ "beta_iters": 100,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  60,
+  120
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.001,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0,
+  "kappa": 0.5
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS5",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_kappa_0.5",
+   "pose_noise",
+   "pose_filter"
+  ]
+ },
+ "filt": [
+  0.5,
+  0.25,
+  0.1
+ ]
+}

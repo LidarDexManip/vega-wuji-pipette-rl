@@ -1,0 +1,75 @@
+{
+ "_note": "H136GS4 = the two-network GOAL-ONLY student with the SAME pipette-pose information as the teacher's actor: no noise on the pipette pose in the student's observation (obj_mm 0, obj_deg 0). Reason (12-23): the teacher's own observation builds its 'pipette error vs the reference' entries from the TRUE pose (only its separate object block carries the 2 mm / 2 deg noise), so the teacher acts on a noise-free pipette error; with the student's noise put on that channel the teacher itself drops from 96.8 / 97.0 to 81.6 / 88.0 % (136 x 12, seed 7), while the student trained with the noise (H136GS3b) holds 93.0 / 91.8. Finger joint, joint velocity, wrist velocity and arm noise stay as before. Other change vs H136GS3b: the estimator's target = the wait added in the last control step (est.mode 'rate', smooth L1 beta 0.05; local test: false waits 14 % -> 5 % of worlds), from scratch in one run (command network trained on true-index inputs throughout; student-driven episodes are fed the estimate with probability rising 0 -> 1 over iterations 60-120).",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS4",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 44,
+ "wall_hours": 10.0,
+ "max_iters": 1100,
+ "lr": 0.001,
+ "lr_end": 0.0001,
+ "lr_iters": 700,
+ "beta_iters": 100,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  60,
+  120
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.001,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0
+ },
+ "noise": {
+  "obj_mm": 0.0,
+  "obj_deg": 0.0
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS4",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean"
+  ]
+ }
+}

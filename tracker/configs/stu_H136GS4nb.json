@@ -1,0 +1,79 @@
+{
+ "_note": "H136GS4nb = H136GS4n (GS4 continued with 25 % nominal worlds) with a 4x larger sample buffer: buffer_iters 32 (12.6 M samples) x epochs 0.5 instead of 8 x 2, the same number of gradient steps per iteration; every sample is used 16 times in both, but each minibatch now mixes 32 iterations of states. Reason (12-23): in GS4 the training loss on the buffer (0.0004) is ~5x below the error on fresh student states (0.0023), and every checkpoint has its own weak clips while the randomised failure total stays at 180-200 worlds of 4896 (teacher 153): a wider window should fit less to the recent states. A/B against GS4n: same init (GS4 it 385), same lr schedule, compare mse_student_states and the 136 x 36 evaluations at it 300.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS4nb",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 49,
+ "wall_hours": 4.0,
+ "max_iters": 300,
+ "lr": 0.0005,
+ "lr_end": 5e-05,
+ "lr_iters": 300,
+ "beta_iters": 1,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 32,
+ "epochs": 0.5,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  0,
+  1
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.0005,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0
+ },
+ "noise": {
+  "obj_mm": 0.0,
+  "obj_deg": 0.0
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS4nb",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "nominal_worlds",
+   "big_buffer"
+  ]
+ },
+ "nom_frac": 0.25,
+ "init": "tracker/runs/stu_H136GS4nb/init_GS4.pt"
+}

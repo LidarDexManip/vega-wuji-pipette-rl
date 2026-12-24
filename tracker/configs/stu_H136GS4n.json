@@ -1,0 +1,78 @@
+{
+ "_note": "H136GS4n = H136GS4 (equal-information two-network goal-only student) continued with 25 % of the training worlds on the NOMINAL physics (nom_frac 0.25, skills/ihg_student.py nominal_worlds: scene values for every randomised model field, no encoder offsets, the arm lag model as a pass-through, no pushes). Reason (12-23, 136 x 36 seed 9): GS4r1 it 100 = 95.9 / 95.9 vs teacher 96.8 / 96.9; in the randomised worlds the student matches the teacher clip by clip, the nominal gap sits in a few whole clips (73: 1 / 36 vs 26 / 36, 29: 17 vs 36, 6: 17 vs 30, 92: 6 vs 19) that are fine when randomised. The nominal env has no arm lag model (ideal arm), every randomised world has one, so the student never trained in the physics of the nominal evaluation; the teacher is closed-loop on its reference error and copes. DAgger labels in nominal worlds are the teacher's own nominal behaviour. Check: the teacher in nominal-override worlds reproduces its per-clip nominal fingerprint (10 knife-edge clips x 24: 63.7 % vs 61.3 % true nominal). Fork: init = GS4 latest (iteration in the file name), lr 5e-4 -> 5e-5 over 300 iterations, hand-over share at its floor and estimate-fed from the start.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS4n",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 47,
+ "wall_hours": 4.0,
+ "max_iters": 300,
+ "lr": 0.0005,
+ "lr_end": 5e-05,
+ "lr_iters": 300,
+ "beta_iters": 1,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "phase": "est",
+ "cmd_in": "true",
+ "est_ramp": [
+  0,
+  1
+ ],
+ "est_hidden": [
+  512,
+  512,
+  256
+ ],
+ "est_lr": 0.0005,
+ "est_beta": 0.05,
+ "est": {
+  "mode": "rate",
+  "dz": 0.05,
+  "max": 1.0
+ },
+ "noise": {
+  "obj_mm": 0.0,
+  "obj_deg": 0.0
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS4n",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "nominal_worlds"
+  ]
+ },
+ "nom_frac": 0.25,
+ "init": "tracker/runs/stu_H136GS4n/init_GS4.pt"
+}

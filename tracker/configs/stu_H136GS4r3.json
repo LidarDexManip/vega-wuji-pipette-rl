@@ -1,0 +1,58 @@
+{
+ "_note": "H136GS4r3 = the RL stage with 25 % nominal worlds (the H136GS4r2 recipe) started from the lr-annealed distilled student stu_H136GS4 student_700 instead of the early GS4 it 200 that the GS4r1 -> GS4r2 lineage started from. Reason (12-23, 136 x 36 seed 9; teacher 96.8 / 96.9): GS4r2 it 200 = 98.2 / 96.6 (nominal above the teacher, randomised equal within noise), what is left is grasp-to-pinch takes 10-15 in randomised worlds (clips 116-121: ~23 failures of 216 vs the teacher's 6), where the distillation-only students are better (GS4 it 700: 97.6 / 96.3, to_pinch -8 worlds vs -20): their estimator and command network had 500 more distillation iterations (the RL stage freezes the estimator). Init = GS4 student_700 with the critic + log std of GS4r2 student_300 attached (merge_rl.py); 20 critic-only iterations, anchor weight 0.2 flat, lr from 1e-7.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS4r3",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 53,
+ "wall_hours": 10.0,
+ "max_iters": 1500,
+ "steps_per_iter": 24,
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "rl": {
+  "init_student": "tracker/runs/stu_H136GS4r3/init_GS4_700_critic_GS4r2_300.pt",
+  "teacher_state": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/b2_latest.json",
+  "lr": 1e-07,
+  "lr_min": 1e-07,
+  "lr_max": 3e-05,
+  "desired_kl": 0.01,
+  "critic_warmup": 20,
+  "bc_w": 0.2,
+  "bc_w_end": 0.2,
+  "bc_decay_iters": 300,
+  "bc_e_max": 0.5,
+  "std_f_rad": 0.015,
+  "std_a_rad": 0.001,
+  "minibatch": 16384,
+  "epochs": 4,
+  "init_critic": true
+ },
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS4r3",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "student_rl",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_est",
+   "est_rate",
+   "pose_clean",
+   "nominal_worlds"
+  ]
+ },
+ "nom_frac": 0.25
+}

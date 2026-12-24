@@ -1,0 +1,52 @@
+{
+ "_note": "H136GS3a = the COMMAND network of the two-network goal-only student: GS1's input + the teacher's TRUE reference index as phase features (phase 'oracle'), student-driven rollouts fed with the true index. By itself NOT a goal-only student (the index comes from the reference gate): it is the upper bound and the first half of GS3. The second half is a separate estimator network that tracks the index from the student's own observations and replaces the true index at run time (phase 'est'). Why two networks: GS2 (one network, belief as an extra output, trained on its own noisy belief) was worse than GS1 (it 100: 59.7 / 71.6 vs 83.8 / 85.7) and gave 58 % even with the true index fed -> the noisy belief input spoiled the command head. Local check 12-23 (4096 envs, 160 iterations, 544 nominal worlds): no phase 84.0 %, true index 92.6 % (to_pinch 100), imitation error at student states 0.0216 -> 0.0049.",
+ "teacher_config": "tracker/configs/kin_p01L4ihgH136WMn2_left_g3.json",
+ "teacher_ckpt": "tracker/runs/kin_p01L4ihgH136WMn2_left_g3/model_8004698112.pt",
+ "out": "tracker/runs/stu_H136GS3a",
+ "family": {
+  "ref": "skills/data/video_h136b_ref.npz",
+  "goals": "skills/data/video_h136b_goal.npz",
+  "starts": "skills/data/video_h136b_start.npz",
+  "stab_ref": "skills/data/video_h136b_vol.npz"
+ },
+ "num_envs": 16384,
+ "seed": 33,
+ "wall_hours": 10.0,
+ "max_iters": 1200,
+ "lr": 0.001,
+ "lr_end": 0.0001,
+ "lr_iters": 800,
+ "beta_iters": 100,
+ "beta_min": 0.15,
+ "p_mid": 0.5,
+ "steps_per_iter": 24,
+ "buffer_iters": 8,
+ "epochs": 2.0,
+ "minibatch": 16384,
+ "hidden": [
+  1024,
+  1024,
+  512,
+  256
+ ],
+ "ckpt_iters": 100,
+ "latest_minutes": 5.0,
+ "wandb": {
+  "mode": "offline",
+  "project": "vega-pipette",
+  "name": "stu_H136GS3a",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "student",
+   "goal_only",
+   "dagger",
+   "h136",
+   "left",
+   "glove",
+   "onilab",
+   "phase_oracle"
+  ]
+ },
+ "phase": "oracle"
+}
