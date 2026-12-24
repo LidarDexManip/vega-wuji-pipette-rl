@@ -262,6 +262,22 @@ Check in what it prints per segment:
   the retargeted one. Without it the shift stays in the whole clip and the palm contact of the retarget is lost (`SETTLE_FADE=0`).
   Fewer than 4-5 fingertip contacts at the start is worth telling the
   user (the fingertip rule: every fingertip touches the body or plunger; the hook does not count alone).
+- **start check** (12-18, on by default in `build_refs.sh`; `build_video_ref.py --table-clear 1 --start-check 4,5,6,3`). The `drift`
+  above counts only the motion after the pin phase. It reads 5-9 mm on starts where the hand had moved 17-78 mm on the pipette and a
+  finger had swung 25-70 deg to the wrong side during the pin phase: the forearm started inside the table and was pushed out while the
+  pipette was pinned. Since 12-18 the start search scores the arm (start and wrist path) against the table and racks, and the settled
+  start is compared with the retarget: relation within 4 mm / 5 deg, every finger within 6 deg, the reference's frame 0 at most 3 mm into
+  the pipette. When a candidate fails, the next one is settled. Read the log line `start check: ... PASS / FAILED` and the
+  `robot in the scene` number on the `wrist` line; both are also in the meta (`start.check`, `wrist.scene_depth_worst_mm`).
+  PASS also needs the arm within `TABLE_CLEAR` (1 mm) of the table and racks, at the search and along the reference arm path; until the
+  evening of 12-18 the table did not count there, and a start 4.1 mm in the table read PASS (the RL session's `h136op2_rotation_clockwise_1_c1`).
+  A FAILED check from the default start now runs `build_refs.sh`'s start place search, like a high arm IK error (that clip: a place 5 cm
+  further out, heading 75 deg, 0.0 mm, PASS, 29 s).
+  - **FAILED** in the final log = no place / heading passed at this start frame. Search later start frames and raised start places with
+    `runs/dual_rgbd/hf_1218/fix/fix_search.py`. On 12-18 all 49 faulty 12-17 clips passed this way, 48 at the original start frame,
+    mostly with the place 4 cm higher.
+  - Diagnosing a start: `fix/diag_start.py TID LABEL --trace` replays the settle step by step.
+  - Checking built references: `fix/check_refs.py`.
 - **the reference against the retarget**: `cd WORK && $PY -I $C/ref_check.py skills/data/video_<NAME>_<label> ...` (absolute or
   `../../../` paths) prints, per reference, how far its hand-object relation and fingers are from `ret_dual.npz` at the same time and
   the palm plate's gap to the surface. Good: wrist p50 0.3-0.5 mm, p95 <= 2 mm; plate gap < 2 mm on 96-100 % of the steps. A reference
@@ -364,6 +380,19 @@ rotations and take 3's `rot_cw1` as wrong) into 136 clips, staged in `runs/dual_
 rotation cycles in `cycles/`). That set was uploaded on 12-18 (commit 29d2cab, with `--delete "*"` so the old folders left the hub):
 `runs/dual_rgbd/hf_export_1218` is now the local mirror of the hub, `hf_dataset` is the 12-17 state (its overlay cuts of the 12-11 takes
 are still the source for their rotation videos). The `dualop` / `dual2op` sets are not uploaded.
+Later on 12-18 (via the RL teacher session, for the user: "fix faulty references ..., mainly wrong initial poses"), 49 of the 119
+12-17 clips were rebuilt with the start check (Step 4):
+- In 45 of them the forearm was in the table, by up to 23.5 mm.
+- In 16 of them the settled start was off: the hand moved up to 78 mm on the pipette, or a finger ended up to 70 deg off, on the wrong
+  side.
+
+How it was done: `fix/fix_search.py` (search) -> `fix/final_build_fix.py` (build) -> `fix/stage_fix_1218.py` (into
+`runs/dual_rgbd/hf_export_1219`, which is the 29d2cab mirror plus these 49 clips) -> `fix/video_one_1219.sh` -> `make_readme_1219.py`.
+Clip names are unchanged; only `d1217t06_rotation_anticlockwise_2_c4` starts 2 frames later.
+
+**`hf_export_1219` was uploaded on 12-19 (commit a454b1d, only the 217 changed / new files; it is now the hub mirror).** The 49
+clips are marked "rebuilt" on the 12-17 contact-type page (`fix/mark_page_changed.py`). The 11 December clips were not rebuilt: their frame-0 penetration of
+4-12 mm comes from the old retarget.
 The settled-start drift of a piece depends chaotically on its start frame and on the arm's start place / heading: a cut that was tested
 with a short build only reproduces when the final build uses the same `--place ... --place-search 0 0 0 --yaws=h`.
 To add a take:

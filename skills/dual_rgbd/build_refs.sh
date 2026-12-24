@@ -31,8 +31,15 @@ import sys, numpy as np; from scipy.spatial.transform import Rotation as R
 z = dict(np.load(sys.argv[1], allow_pickle=True)); Mx, Mp = np.diag([-1., 1., 1.]), np.diag([1., -1., 1.]); x = z['x']
 z['x'] = np.c_[R.from_matrix(Mx@R.from_rotvec(x[:, :3]).as_matrix()@Mp).as_rotvec(), x[:, 3:]@Mx]; np.savez_compressed(sys.argv[2], **z)" "$SRC/pip_world.npz" "$PIPW" || exit 1; fi
 echo "task $TASK | recorded hand $HAND$([ "$HAND" = left ] && echo ' (not mirrored)')"
-B="$PY -I skills/build_video_ref.py $TASK $SRC/ret_dual.npz"; V="--wrist video --pip-cam $PIPW --pip-world --settle-fade ${SETTLE_FADE:-0.5}"
-ik() { [ "$1" -nt "$STAMP" ] || return 0; "$PY" -I -c "import json, sys, numpy as np; m = json.loads(str(np.load(sys.argv[1], allow_pickle=True)['meta'])); print(m['wrist']['ik_max_mm'], *m['start']['place'], m['start']['heading_deg'])" "$1" 2>/dev/null; }
+# (12-18) start checks, on by default: TABLE_CLEAR (mm, default 1) = the start search keeps the arm out of the table / racks along the whole
+# wrist path; START_CHECK (default 4,5,6,3) = the settled start must agree with the retarget (relation mm / deg, fingers deg, frame-0 penetration
+# mm), else the next candidate is settled. Set either to "" to switch it off. PASS also needs the arm within TABLE_CLEAR of the table / racks
+# at the search and along the reference arm path (12-18 evening; before that a start 4 mm in the table could PASS). A FAILED start check from
+# the default start runs the start place search below, like a high arm IK error; "start check: ... FAILED" still in the final log = no start
+# place / heading passed at this start frame: try later start frames (runs/dual_rgbd/hf_1218/fix/fix_search.py does that search).
+CHK=""; [ -n "${TABLE_CLEAR-1}" ] && CHK="--table-clear ${TABLE_CLEAR-1}"; [ -n "${START_CHECK-4,5,6,3}" ] && CHK="$CHK --start-check ${START_CHECK-4,5,6,3}"
+B="$PY -I skills/build_video_ref.py $TASK $SRC/ret_dual.npz"; V="--wrist video --pip-cam $PIPW --pip-world --settle-fade ${SETTLE_FADE:-0.5} $CHK"
+ik() { [ "$1" -nt "$STAMP" ] || return 0; "$PY" -I -c "import json, sys, numpy as np; m = json.loads(str(np.load(sys.argv[1], allow_pickle=True)['meta'])); print(m['wrist']['ik_max_mm'], *m['start']['place'], m['start']['heading_deg'], int(m['start'].get('check', {}).get('passed', True)))" "$1" 2>/dev/null; }   # ik x y z heading passed
 build() {   # build LABEL A B [extra build_video_ref.py arguments]
   local l=$1 a=$2 b=$3 rp=""; shift 3; [ "$REPLAY" = 1 ] && rp="--replay --voc 0 1 --save-replay $SRC/replay_$l.npz"
   $B "skills/data/video_${NAME}_$l" --frames $a:$b $V $rp "$@" > "$SRC/build_$l.log" 2>&1; }
@@ -41,15 +48,18 @@ for seg in "$@"; do IFS=: read -r l a b <<< "$seg"; build $l $a $b & done; wait
 # no start at all for them). SEARCH_YAWS="45,52.5,..." restricts it.
 YAWS="${SEARCH_YAWS:-$("$PY" -c "print(','.join('%g' % (-180+7.5*i) for i in range(48)))")}"
 for seg in "$@"; do IFS=: read -r l a b <<< "$seg"; out="skills/data/video_${NAME}_$l"; r=($(ik "${out}_ref.npz"))
-  if [ ${#r[@]} -lt 1 ] || "$PY" -c "import sys; sys.exit(0 if float('${r[0]}') > float('$IK_MAX_MM') else 1)"; then
-    [ ${#r[@]} -ge 1 ] && echo "$l: arm IK error ${r[0]} mm from the default start -> searching the start place" || echo "$l: no result from the default start ($(tail -n 1 "$SRC/build_$l.log" | cut -c1-120)) -> searching the start place"; i=0
+  if [ ${#r[@]} -lt 1 ] || [ "${r[5]:-1}" = 0 ] || "$PY" -c "import sys; sys.exit(0 if float('${r[0]}') > float('$IK_MAX_MM') else 1)"; then
+    if [ ${#r[@]} -lt 1 ]; then echo "$l: no result from the default start ($(tail -n 1 "$SRC/build_$l.log" | cut -c1-120)) -> searching the start place"
+    elif [ "${r[5]:-1}" = 0 ]; then echo "$l: start check $(grep -m 1 '^start check' "$SRC/build_$l.log" | sed 's/.*| FAILED/FAILED/' | cut -c1-160) from the default start -> searching the start place"
+    else echo "$l: arm IK error ${r[0]} mm from the default start -> searching the start place"; fi; i=0
     for v in "0.307 -0.163 0.868|0.10 0.10 0.08" "0.357 -0.213 0.908|0.05 0.05 0.04" "0.407 -0.263 0.948|0.05 0.05 0.04" "0.357 -0.213 0.788|0.05 0.05 0.04" "0.257 -0.213 0.868|0.05 0.05 0.04" "0.457 -0.163 0.868|0.05 0.05 0.04" "0.357 -0.063 0.868|0.05 0.05 0.04" "0.357 -0.363 0.868|0.05 0.05 0.04"; do
       i=$((i+1)); $B "$SRC/search/${l}_s$i" --frames $a:$b $V --place ${v%%|*} --place-search ${v#*|} --yaws="$YAWS" > "$SRC/search/${l}_s$i.log" 2>&1 &
     done; wait
-    best=$(for i in 1 2 3 4 5 6 7 8; do s=($(ik "$SRC/search/${l}_s${i}_ref.npz")); [ ${#s[@]} -ge 5 ] && echo "${s[*]}"; done | sort -g | head -n 1); s=($best)
-    [ ${#s[@]} -ge 5 ] || { echo "$l: BUILD FAILED: no start place found (see $SRC/build_$l.log and $SRC/search/${l}_s*.log)"; continue; }
+    best=$(for i in 1 2 3 4 5 6 7 8; do s=($(ik "$SRC/search/${l}_s${i}_ref.npz")); [ ${#s[@]} -ge 6 ] && echo "$((1-s[5])) ${s[*]}"; done | sort -k1,1g -k2,2g | head -n 1 | cut -d' ' -f2-); s=($best)   # passed first, then the lowest arm IK error
+    [ ${#s[@]} -ge 6 ] || { echo "$l: BUILD FAILED: no start place found (see $SRC/build_$l.log and $SRC/search/${l}_s*.log)"; continue; }
+    [ "${s[5]}" = 1 ] || echo "$l: no searched start place passed the start check -> keeping the lowest arm IK error; try later start frames"
     echo "$l: best start place ${s[1]} ${s[2]} ${s[3]} heading ${s[4]} -> arm IK error ${s[0]} mm; rebuilding"
-    build $l $a $b --place ${s[1]} ${s[2]} ${s[3]} --place-search 0 0 0 --yaws=${s[4]}; r=($(ik "${out}_ref.npz"))
+    build $l $a $b --place ${s[1]} ${s[2]} ${s[3]} --place-search 0 0 0 --yaws=${s[4]} --start-tries 1; r=($(ik "${out}_ref.npz"))   # one place + heading: all candidates are the same
   fi
   [ ${#r[@]} -ge 1 ] || { echo "$l: BUILD FAILED (see $SRC/build_$l.log)"; tail -n 3 "$SRC/build_$l.log"; continue; }
   echo "== $l (frames $a:$b): arm IK error max ${r[0]} mm"; grep -E "^start|^settled|^wrist|replay voc|DROP|held" "$SRC/build_$l.log" | cut -c1-330

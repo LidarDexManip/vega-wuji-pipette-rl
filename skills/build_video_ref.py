@@ -74,6 +74,9 @@ def main():
     p.add_argument('--wrist', choices=['fixed', 'video'], default='fixed'); p.add_argument('--pip-cam', type=Path, help='--wrist video: camera-c pipette poses (x: rotvec + t per video frame)')
     p.add_argument('--place-search', type=float, nargs=3, default=[.05, .05, .04], help='--wrist video: start place offsets searched (+-x, +-y, +z m) with the heading so that the whole wrist path is reachable')
     p.add_argument('--pip-world', action='store_true', help='(12-11 dual RGB-D) the --pip-cam poses are in a gravity-aligned WORLD (z up): start the pipette at its real (mirrored) orientation of the first frame, not upright; the heading about the vertical is still searched')
+    p.add_argument('--table-clear', type=float, default=None, help='(12-18) mm: the start search penalizes (20 per mm) a candidate whose robot links reach deeper than this into the scene (world-body geoms: table, racks) at the start pose or along the wrist path (every 6th frame), so a clear one wins (none clear: the shallowest). None = not checked (as before)')
+    p.add_argument('--start-check', default='', help='(12-18) "MM,DEG,FDEG,PEN": settle the start candidates in search order (at most --start-tries) until the settled start agrees with the retarget: pipette-in-wrist relation within MM / DEG of the RETARGETED one (not of Lpin: the pin phase moves the hand by up to 8 cm when the forearm starts inside the table), every finger within FDEG of the retarget, the reference frame 0 (retarget fingers at the settled relation) at most PEN mm into the pipette; none passes: the smallest excess, meta start.check.passed false. Empty = settle the best candidate only (as before)')
+    p.add_argument('--start-tries', type=int, default=40)
     p.add_argument('--final-grip', type=Path); p.add_argument('--final-blend-s', type=float, default=3.); p.add_argument('--no-final-keep-tilt', action='store_true')
     p.add_argument('--replay', action='store_true'); p.add_argument('--voc', type=float, nargs='+', default=[0., 1.]); p.add_argument('--save-replay')
     a = p.parse_args(); task = a.task if a.task.is_absolute() else ROOT/a.task
@@ -114,29 +117,62 @@ def main():
     MS._init(str(task)); M = MS.G_M; m, d = M['m'], M['d']; acts = M['acts']; fin, arm = M['fin'], M['arm']; fq = M['qa'][fin]; wb, ob = M['wb'], M['ob']
     lo, hi = m.actuator_ctrlrange[fin, 0], m.actuator_ctrlrange[fin, 1]; qt_k = np.clip(qt_k, m.jnt_range[m.actuator_trnid[fin, 0], 0], m.jnt_range[m.actuator_trnid[fin, 0], 1]); qp_k = np.clip(qp_k, lo, hi)
     g = np.load(MS.V15); place = np.array(a.place if a.place else np.asarray(g['O'])[:3, 3], float); W0p = W[0]   # wrist in the pipette frame at the start
-    best = None; qa_ = M['qa'][arm]
+    best = None; qa_ = M['qa'][arm]; cands = []
+    envg = np.flatnonzero(m.geom_bodyid == 0); robot_b = {b for b in range(m.nbody) if m.body(b).name.startswith(('R_', 'right_', 'r_')) and b not in M['pip']}
+
+    def scene_depth(qq):   # (12-18) deepest robot-link penetration into a world-body geom (table, racks), mm <= 0; kinematics only, uses d
+        d.qpos[:] = qq; mujoco.mj_kinematics(m, d); mujoco.mj_collision(m, d); w_ = 0.
+        for i_ in range(d.ncon):
+            c_ = d.contact[i_]; g1_, g2_ = int(c_.geom1), int(c_.geom2)
+            if (g1_ in envg) != (g2_ in envg) and int(m.geom_bodyid[g2_ if g1_ in envg else g1_]) in robot_b: w_ = min(w_, float(c_.dist))
+        return w_*1e3
     offs = [np.zeros(3)] if Dk is None else [np.array([x_, y_, z_]) for x_ in (-a.place_search[0], 0., a.place_search[0]) for y_ in (-a.place_search[1], 0., a.place_search[1]) for z_ in (0., a.place_search[2])]
     for off_ in offs:
         for yd in [float(y) for y in a.yaws.split(',')]:
-            O = T_(MS.rotz(np.radians(yd))@R0w, place+off_); q, ep, er = MS.ik(O@W0p, M['q0']); sc = ep+2*er; path = (0., 0.)
+            O = T_(MS.rotz(np.radians(yd))@R0w, place+off_); q, ep, er = MS.ik(O@W0p, M['q0']); sc = ep+2*er; path = (0., 0.); tab = 0.
+            if a.table_clear is not None: qq_ = q.copy(); qq_[fq] = qt_k[0]; tab = scene_depth(qq_)
             if Dk is not None:   # the whole wrist path from this start must be reachable (worst frame), arm kept near the start posture
                 if sc > 3.: continue
                 qs, wst = q.copy(), (0., 0.)
                 for i in range(0, K, 6):
                     qs, e1, e2 = ik_arm(O@W0p@Dk[i], qs, q[qa_]); wst = max(wst, (e1, e2), key=lambda t_: t_[0]+2*t_[1])
+                    if a.table_clear is not None: qq_ = qs.copy(); qq_[fq] = qt_k[i]; tab = min(tab, scene_depth(qq_))
                 path = wst; sc += 4*(wst[0]+2*wst[1])
-            if best is None or sc < best[0]: best = (sc, yd, q, ep, er, O, path, off_)
-    _, yd, q, ep, er, O, path, off_ = best; place = place+off_
+            if a.table_clear is not None: sc += 20.*max(0., -tab-a.table_clear)
+            cands.append((sc, yd, q, ep, er, O, path, off_, tab))
+            if best is None or sc < best[0]: best = cands[-1]
+    order = sorted(cands, key=lambda c_: c_[0]) if a.start_check else [best]   # sorted() is stable: equal scores keep the search order, so order[0] is best
+    lim = [float(v) for v in a.start_check.split(',')] if a.start_check else None
+    Lr = np.linalg.inv(W0p); fnm = [acts[i] for i in fin]; fgrp = np.array([next(k_ for k_, f_ in enumerate(['thumb', 'index', 'middle', 'ring', 'pinky']) if f_ in x_) for x_ in fnm])
+
+    def settle(cand):   # the start settle of one candidate (as before 12-18) + how far the settled start is from the retarget
+        _, yd, q, ep, er, O, path, off_, tab = cand
+        q = q.copy(); q[fq] = qt_k[0]; q[M['oq']:M['oq']+3] = O[:3, 3]; quat = np.zeros(4); mujoco.mju_mat2Quat(quat, O[:3, :3].reshape(-1)); q[M['oq']+3:M['oq']+7] = quat
+        if M['pc'] is not None: q[M['pc']:M['pc']+3] = O[:3, 3]; q[M['pc']+3:M['pc']+6] = MS.quat_xyz(O[:3, :3])   # plunger carrier (a scene with another object has none)
+        ctrl = M['ctrl0'].copy(); ctrl[arm] = q[M['qa'][arm]]; ctrl[fin] = qp_k[0]
+        mujoco.mj_resetData(m, d); d.qpos[:] = q; d.ctrl[:] = ctrl; mujoco.mj_forward(m, d); l0, pen0 = MS.contacts(); p0 = q[M['oq']:M['oq']+7].copy()
+        for _ in range(int(round(a.pin_s/m.opt.timestep))): mujoco.mj_step(m, d); d.qpos[M['oq']:M['oq']+7] = p0; d.qvel[M['ov']:M['ov']+6] = 0.
+        mujoco.mj_forward(m, d); Lpin = np.linalg.inv(body_T(m, d, wb))@body_T(m, d, ob)
+        for _ in range(int(round(a.free_s/m.opt.timestep))): mujoco.mj_step(m, d)
+        Ws, Os = body_T(m, d, wb), body_T(m, d, ob); Ls = np.linalg.inv(Ws)@Os; q0, c0 = d.qpos.copy(), d.ctrl.copy(); links, pen = MS.contacts()
+        drift = (float(np.linalg.norm(Ls[:3, 3]-Lpin[:3, 3])*1e3), float(np.degrees(np.linalg.norm(MS.log_rot(Ls[:3, :3]@Lpin[:3, :3].T)))))
+        rel = (float(np.linalg.norm(Ls[:3, 3]-Lr[:3, 3])*1e3), float(np.degrees(np.linalg.norm(MS.log_rot(Ls[:3, :3]@Lr[:3, :3].T)))))
+        dfg = np.degrees(np.abs(q0[fq]-qt_k[0])); fgd = [round(float(dfg[fgrp == k_].max()), 1) for k_ in range(5)]
+        d.qpos[:] = q0; d.qpos[fq] = qt_k[0]; mujoco.mj_forward(m, d); pref = MS.contacts()[1]   # reference frame 0: settled relation, retarget fingers
+        d.qpos[:] = q0; mujoco.mj_forward(m, d)
+        ex4 = -1. if lim is None else max(rel[0]/lim[0], rel[1]/lim[1], max(fgd)/lim[2], -pref/lim[3])-1.
+        ex = ex4 if lim is None or a.table_clear is None else max(ex4, -tab/max(a.table_clear, .1)-1.)   # (12-18 eve) arm in the table at the search = not passed either
+        chk = dict(rel_vs_retarget_mm=round(rel[0], 1), rel_vs_retarget_deg=round(rel[1], 1), finger_vs_retarget_deg=fgd, ref0_deepest_mm=round(pref, 1), scene_depth_search_mm=round(tab, 1))
+        return dict(cand=cand, q0=q0, c0=c0, Ws=Ws, Os=Os, Ls=Ls, links=links, pen=pen, l0=l0, pen0=pen0, drift=drift, chk=chk, ex=ex, ex4=ex4)
+    got = None; tried = 0
+    for cand in order[:max(1, a.start_tries)]:
+        r_ = settle(cand); tried += 1
+        if got is None or r_['ex'] < got['ex']: got = r_
+        if r_['ex'] <= 0.: break
+    _, yd, q, ep, er, O, path, off_, tab = got['cand']; place = place+off_
+    q0, c0, Ws, Os, Ls, links, pen, l0, pen0, drift = (got[k_] for k_ in ('q0', 'c0', 'Ws', 'Os', 'Ls', 'links', 'pen', 'l0', 'pen0', 'drift'))
+    chk = dict(got['chk'], tries=tried, **({'limits': lim, 'passed': bool(got['ex'] <= 0.)} if lim else {}))
     print('start: pipette %s at %s (offset %s), heading %.0f deg, arm IK error %.1f mm %.1f deg%s' % ('upright' if not a.pip_world else 'at its recorded tilt (%.1f deg)' % np.degrees(np.arccos(np.clip(R0w[2, 2], -1, 1))), place.round(3), off_.round(3), yd, ep, er, '' if Dk is None else ' | wrist path worst IK %.1f mm %.1f deg (search, every 6th frame)' % path))
-    q = q.copy(); q[fq] = qt_k[0]; q[M['oq']:M['oq']+3] = O[:3, 3]; quat = np.zeros(4); mujoco.mju_mat2Quat(quat, O[:3, :3].reshape(-1)); q[M['oq']+3:M['oq']+7] = quat
-    if M['pc'] is not None: q[M['pc']:M['pc']+3] = O[:3, 3]; q[M['pc']+3:M['pc']+6] = MS.quat_xyz(O[:3, :3])   # plunger carrier (a scene with another object has none)
-    ctrl = M['ctrl0'].copy(); ctrl[arm] = q[M['qa'][arm]]; ctrl[fin] = qp_k[0]
-    mujoco.mj_resetData(m, d); d.qpos[:] = q; d.ctrl[:] = ctrl; mujoco.mj_forward(m, d); l0, pen0 = MS.contacts(); p0 = q[M['oq']:M['oq']+7].copy()
-    for _ in range(int(round(a.pin_s/m.opt.timestep))): mujoco.mj_step(m, d); d.qpos[M['oq']:M['oq']+7] = p0; d.qvel[M['ov']:M['ov']+6] = 0.
-    mujoco.mj_forward(m, d); Lpin = np.linalg.inv(body_T(m, d, wb))@body_T(m, d, ob)
-    for _ in range(int(round(a.free_s/m.opt.timestep))): mujoco.mj_step(m, d)
-    Ws, Os = body_T(m, d, wb), body_T(m, d, ob); Ls = np.linalg.inv(Ws)@Os; q0, c0 = d.qpos.copy(), d.ctrl.copy(); links, pen = MS.contacts()
-    drift = (float(np.linalg.norm(Ls[:3, 3]-Lpin[:3, 3])*1e3), float(np.degrees(np.linalg.norm(MS.log_rot(Ls[:3, :3]@Lpin[:3, :3].T)))))
     print('settled start: drift %.1f mm %.1f deg after %.1f s free | contacts %s, deepest %.1f mm (before settle: %d links, %.1f mm)' % (*drift, a.free_s, links, pen, len(l0), pen0))
     # ---- reference from the settled start
     Lk = np.stack([Ls@T_(rk[i], tr_k[i]) for i in range(K)]); act = arm+fin
@@ -146,13 +182,25 @@ def main():
         for i in range(K):
             qs, e1, e2 = ik_arm(Ws@Dk[i], qs, q0[qa_]); cmd[i, :len(arm)] = qs[qa_]+off; QA[i] = qs[qa_]; IE.append((e1, e2))
         IE = np.array(IE); lo_a, hi_a = m.actuator_ctrlrange[arm, 0], m.actuator_ctrlrange[arm, 1]; cmd[:, :len(arm)] = np.clip(cmd[:, :len(arm)], lo_a, hi_a)
+        TD = []   # (12-18) the reference arm path (every 4th frame, retarget fingers) against the scene
+        for i in range(0, K, 4): qq_ = q0.copy(); qq_[qa_] = QA[i]; qq_[fq] = qt_k[i]; TD.append(scene_depth(qq_))
+        TD = np.array(TD); wmeta.update(scene_depth_worst_mm=round(float(TD.min()), 1), scene_depth_share_1mm=round(float((TD < -1.).mean()), 2))
         vel = np.linalg.norm(np.diff(Dk[:, :3, 3], axis=0), axis=1)/(.02); ang_ = np.degrees([np.linalg.norm(Rot.from_matrix(D_[:3, :3]).as_rotvec()) for D_ in Dk])
         wmeta.update(travel_max_mm=round(float(np.linalg.norm(Dk[:, :3, 3], axis=1).max()*1e3), 1), travel_end_mm=round(float(np.linalg.norm(Dk[-1, :3, 3])*1e3), 1),
                      rot_max_deg=round(float(ang_.max()), 1), rot_end_deg=round(float(ang_[-1]), 1), speed_p99_mps=round(float(np.percentile(vel, 99)), 3),
                      ik_max_mm=round(float(IE[:, 0].max()), 2), ik_max_deg=round(float(IE[:, 1].max()), 2), pip_cam=str(a.pip_cam), pip_world=bool(a.pip_world), start_tilt_deg=round(float(np.degrees(np.arccos(np.clip(R0w[2, 2], -1, 1)))), 1))
-        print('wrist (video): travel max %.0f mm end %.0f mm, turn max %.0f deg end %.0f deg, speed p99 %.2f m/s | arm IK error max %.1f mm %.1f deg' % (
-            wmeta['travel_max_mm'], wmeta['travel_end_mm'], wmeta['rot_max_deg'], wmeta['rot_end_deg'], wmeta['speed_p99_mps'], wmeta['ik_max_mm'], wmeta['ik_max_deg']))
+        print('wrist (video): travel max %.0f mm end %.0f mm, turn max %.0f deg end %.0f deg, speed p99 %.2f m/s | arm IK error max %.1f mm %.1f deg | robot in the scene worst %.1f mm (%.0f %% of frames deeper than 1 mm)' % (
+            wmeta['travel_max_mm'], wmeta['travel_end_mm'], wmeta['rot_max_deg'], wmeta['rot_end_deg'], wmeta['speed_p99_mps'], wmeta['ik_max_mm'], wmeta['ik_max_deg'], wmeta['scene_depth_worst_mm'], 100*wmeta['scene_depth_share_1mm']))
     else: Dk = np.tile(np.eye(4), (K, 1, 1)); QA = np.tile(q0[qa_], (K, 1))
+    why = []   # (12-18 eve) PASS also needs the arm out of the table / racks (TABLE_CLEAR): at the start search and along the reference arm path
+    if lim:
+        if got['ex4'] > 0.: why.append('the limits %s' % a.start_check)
+        if a.table_clear is not None and -tab > a.table_clear: why.append('robot %.1f mm in the scene at the start search' % tab)
+        if a.table_clear is not None and 'scene_depth_worst_mm' in wmeta and -wmeta['scene_depth_worst_mm'] > a.table_clear: why.append('reference arm path %.1f mm in the scene' % wmeta['scene_depth_worst_mm'])
+        chk['passed'] = not why
+    print('start check: relation vs retarget %.1f mm %.1f deg, fingers vs retarget (T I M R L) %s deg, reference frame 0 deepest %.1f mm%s | %d candidate(s) settled%s' % (
+        chk['rel_vs_retarget_mm'], chk['rel_vs_retarget_deg'], chk['finger_vs_retarget_deg'], chk['ref0_deepest_mm'], '' if a.table_clear is None else ', robot in the scene %.1f mm (search)' % tab, tried,
+        '' if not lim else (' | PASS' if chk['passed'] else ' | FAILED: %s%s' % ('; '.join(why), '' if a.table_clear is None else ' (table clear %g mm)' % a.table_clear))))
     fgm = None
     if FG is not None:   # end-point warp of the relation and the fingers into the CSV grip
         Lf_ = np.asarray(FG['rel_settled'], float); dL = np.linalg.inv(Lk[-1])@Lf_; rvl, tl = Rot.from_matrix(dL[:3, :3]).as_rotvec(), dL[:3, 3]
@@ -173,7 +221,7 @@ def main():
                 motion_s=round((K-1)*.02, 2), frames=int(len(idx)), axial_mm=round(float((zw[-1]-zw[0])*1e3), 1), axial_range_mm=[round(float((zw-zw[0]).min()*1e3), 1), round(float((zw-zw[0]).max()*1e3), 1)],
                 turn_vs_hand_end_deg=round(float(ang[-1]), 1), turn_vs_hand_max_deg=round(float(ang.max()), 1), twist_end_deg=round(float(twd[-1]), 1),
                 pipette_tilt_end_deg=round(tilt_end, 1), wrist=wmeta, final_grip=fgm, start=dict(place=place.tolist(), heading_deg=yd, ik_mm=round(ep, 1), ik_deg=round(er, 1), drift_mm=round(drift[0], 1), drift_deg=round(drift[1], 1),
-                contacts=links, deepest_mm=round(pen, 1)), contact_share=dict(zip(['thumb', 'index', 'middle', 'ring', 'little'], con_k[Pre:mf].mean(0).round(2).tolist())), task=str(a.task))
+                contacts=links, deepest_mm=round(pen, 1), check=chk), contact_share=dict(zip(['thumb', 'index', 'middle', 'ring', 'little'], con_k[Pre:mf].mean(0).round(2).tolist())), task=str(a.task))
     names = [acts[i] for i in act]
     np.savez_compressed(a.out+'_ref.npz', act_names=np.array(names), cmd=cmd.astype(np.float32), Lp=Lk[:, :3, 3].astype(np.float32), LR=Lk[:, :3, :3].astype(np.float32),
                         qf=qf.astype(np.float32), motion_frames=mf, contact=con_k, meta=json.dumps(meta), **({'Wd': Dk.astype(np.float32), 'qarm': QA.astype(np.float32)} if a.wrist == 'video' else {}))
