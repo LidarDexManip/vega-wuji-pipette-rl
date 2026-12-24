@@ -98,6 +98,25 @@ time-free mode (clock frozen; incremental actions recommended: action 0 = hold t
              time_scale: the episode also ends (time-out) at time_scale x the reference's own length on the clock
              stall_s / stall_frames: ... or when the index moved less than stall_frames frames in stall_s seconds
            Logged ihg_gate_rate (+ per class), ihg_gate_end_done / _stall / _cap (shares of the episode ends), ihg_gate_end_phase_<class>.
+  adapt    (12-22, user: "do whatever you can ... to make [grasp-to-pinch] success rate to 85% and all other categories success rate >=85%")
+           member sampling by failure rate instead of uniform inside the class: p(member) ~ prior x (floor + (1 - floor) (1 - s)^power), prior =
+           the old draw (class uniform, member uniform in its class), s = the member's own training success (real episodes only; counts decayed
+           by `decay` per iteration, + `pseudo` episodes at `prior`). Clips that fail get more worlds, solved ones keep `floor` of their share.
+           Logged ihg_adapt_share_<class>; the counts are saved with the curriculum state (b2_latest.json).
+           chain {floor, power} (12-22): a backward curriculum over the members that start in the middle of the same clip (labels 'X', 'X@38',
+           'X@50', ...: the same clip from later reference frames). A member's weight is also x (floor + (1 - floor) s_next^power), s_next = the
+           best training success among the `look` (3) next LATER starts of the same clip (1 for the latest start and for clips without such
+           members): the worlds go to the starts just before the part that already works, and move earlier as it grows.
+           group [[regex, share], ...] (12-22): the members whose label matches get `share` of their class's prior in total (split evenly),
+           the class's other members the rest. Logged ihg_adapt_share_grp<i> (the final share of all worlds).
+           cls_boost {class: factor} (12-22): the class's prior x factor (before the failure weighting).
+           boost [[regex, factor], ...] (12-22): the members whose label matches get their weight x factor on top (e.g. the six true starts of
+           takes 10-15 once the backward curriculum has reached them: the evaluation only uses those). Logged ihg_adapt_share_bst<i>.
+  gate.extra (12-22, same request) {match: regex on the reference labels, tol_deg: [lo, hi], tol_mm: [lo, hi]}: for the matching members the
+           reference also waits for the pipette's twist about its long axis (cumulative, deg) and for its sideways place (mm, perpendicular to
+           the reference's long axis), both as the ERROR to the frame asked next: rate = min(main rate, twist rate, sideways rate), each 1
+           below lo and 0 above hi. (Grasp-to-pinch of takes 10-15: the main-motion gate watches the slide only, so the reference ran on while
+           the pipette was dragged round with the fingers instead of the fingertips coming round the pipette.)
   stab_mode (12-08, user: "and the contact reward (using volumn one I designed before)") 'always' = w_stab x the volume ratio every step once
            the gate is on (the 12-07 design); 'near' = also x exp(-d^2 / 2 sigma^2) of goalrew rel, so a still grip far from the goal earns
            nothing (with 'always' holding still would collect ~1/3 of a success's return again).
@@ -151,7 +170,7 @@ DEF = dict(starts='skills/data/skill_starts_hp.npz', goals='skills/data/inhand_g
            series='skills/data/skill4_series_50hz.npz', horizon_s=8., ax_split_mm=10., ro_split_deg=15., ax_dir_split=False, ax_dir_mm=10., goal_cls=False,
            levels=[['ax_s', 'ro_s'], ['ax_l', 'ro_l'], ['flip']], promote=.4, window_its=10, min_its=50, max_its=1500, start_level=0,
            w_kernel=60., w_dda=.2, w_style=20., w_lat=20., w_touch=0., lat_margin=2.5, lat_sigma2=4., amp_k=[1, 2, 4, 8], time_dilate=1., amp_aug=0.,
-           gate=None, post_reach='off', tips=None, tips_off_hook=False, w_stab=0., stab_ref=None, stab_floor=2., stab_on_succ=.3, stab_ramp_its=300, stab_K=14, ref_mode='track', w_goal=0., goalrew=None, amp_obj=None, style_still_zero=False, skills8=None, ref_pad_s=0., stab_mode='always', spec=None,
+           gate=None, adapt=None, post_reach='off', tips=None, tips_off_hook=False, w_stab=0., stab_ref=None, stab_floor=2., stab_on_succ=.3, stab_ramp_its=300, stab_K=14, ref_mode='track', w_goal=0., goalrew=None, amp_obj=None, style_still_zero=False, skills8=None, ref_pad_s=0., stab_mode='always', spec=None,
            achieve=dict(pos_mm=6., rot_deg=10., frac=.35, min_mm=2., min_deg=3., steps=10), success=dict(pos_mm=6., rot_deg=10., frac=.35, min_mm=2., min_deg=3., wrist_mm=15., wrist_deg=15.),
            dexgo=dict(s_p=.01, s_pc=.005, s_r_deg=10., kappa_p=5., kappa_r=1.5, dq_deg=8., sq_deg=15., sigma0=dict(ax_s=3., ax_l=6., ro_s=2.5, ro_l=5., flip=25.), sigma_min=.5, anneal=.8, eta=.4, eta_up=.05,
                       hold_steps=5, window=400),
@@ -266,6 +285,14 @@ class InHandGoal:
         self.opt = torch.optim.Adam([{'params': [p for p in self.D.parameters() if p is not self.out.weight and p is not self.out.bias], 'weight_decay': float(Dc['wd'])},
                                      {'params': [self.out.weight, self.out.bias]}], lr=float(Dc['lr']))
         self.buf = torch.zeros(int(Dc['buffer']), F, device=dev); self.bn = 0; self.bp = 0
+        # ---- (12-22) adapt: member sampling by failure rate (see the header); mw = the sampling probabilities (G,), shared with the world model's env
+        self.adapt = None; self.mw = None
+        if C.get('adapt'):
+            self.adapt = {**dict(floor=.2, power=1., decay=.9, prior=.5, pseudo=2.), **C['adapt']}; G_ = len(cl)
+            self.aN = torch.zeros(G_, device=dev); self.aK = torch.zeros(G_, device=dev); self.a_it = torch.zeros(G_, 2, device=dev); self.mw = torch.zeros(G_, device=dev)
+            self.a_next = None; self.a_grp = []; self.a_boost = torch.ones(G_, device=dev)
+            for nm_, f_ in (self.adapt.get('cls_boost') or {}).items(): self.a_boost[self.members[CN.index(nm_)]] = float(f_)   # (12-22) a class's prior x f
+            self._adapt_w()   # chain / group tables: _adapt_tables(), once the reference labels are loaded
         # ---- per-world state
         self.g = torch.zeros(N, dtype=torch.long, device=dev); self.W0 = torch.eye(4, device=dev).repeat(N, 1, 1); self.need = torch.ones(N, dtype=torch.bool, device=dev); self.e0 = torch.ones(N, 2, device=dev)
         self.hist = torch.zeros(N, self.K, 20, device=dev); self.hp = torch.zeros(N, dtype=torch.long, device=dev)
@@ -323,10 +350,11 @@ class InHandGoal:
             Rz = np.load(P(C['ref'])); self.ref_act = torch.as_tensor([env.action_names.index(str(x)) for x in Rz['act_names']], device=dev)
             f32 = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float32, device=dev)
             self.r_cmd = f32(Rz['cmd']); self.r_L = torch.eye(4, device=dev).repeat(*self.r_cmd.shape[:-1], 1, 1); self.r_L[..., :3, :3] = f32(Rz['LR']); self.r_L[..., :3, 3] = f32(Rz['Lp'])
-            self.r_q = f32(Rz['qf']); self.ref_multi = self.r_cmd.dim() == 3; self.ref = int(self.r_cmd.shape[-2]); self.ref_meta = json.loads(str(Rz['meta']))
+            self.r_q = f32(Rz['qf']); self.ref_labels = [str(x) for x in Rz['labels']] if 'labels' in Rz.files else None; self.ref_multi = self.r_cmd.dim() == 3; self.ref = int(self.r_cmd.shape[-2]); self.ref_meta = json.loads(str(Rz['meta']))
             # (12-11, user: "also wrist motion is also part of the output") optional wrist motion Wd = W(start)^-1 W(k): the wrist target becomes
             # W0 . Wd[k] (kernel, observation, success) instead of W0; the arm part of cmd carries the motion (build_video_ref.py --wrist video)
             self.r_W = f32(Rz['Wd']) if 'Wd' in Rz.files else None
+            if self.adapt is not None and (self.adapt.get('chain') or self.adapt.get('group') or self.adapt.get('boost')): self._adapt_tables()   # (12-22) needs the labels
             # (12-10) motion_frames per goal (G,) (skills/gait_family.py: the gait references differ in length; shorter ones hold their last frame)
             mf = np.asarray(Rz['motion_frames']); self.ref_K = int(mf.max()); self.ref_Kg = torch.as_tensor(mf, device=dev).long() if mf.ndim else None
             # (12-14) ref_len_per_goal: a family of references of different lengths (skills/video_family.py, 'frames' (G,) = each one's own length):
@@ -485,7 +513,46 @@ class InHandGoal:
         return near, prog, pen, {'d': d, 'match': match, **{'u_'+p_: u[:, i_] for i_, p_ in enumerate(RELP)}}
 
     # ------------------------------------------------------------------ env hooks
+    def _adapt_tables(self):
+        """(12-22) adapt.chain / adapt.group: per member the member with the next later start of the same clip, and the label groups"""
+        import re as re_
+        AD = self.adapt; G_ = len(self.mw); lab_ = [str(x) for x in (self.ref_labels or [])]; assert len(lab_) == G_, 'adapt.chain / group need a reference family with labels'
+        if AD.get('chain'):   # the member with the next later start of the same clip (-1 = none: the factor is 1)
+            ch_ = {}
+            for i_, l_ in enumerate(lab_):
+                if not l_.endswith('+'): ch_.setdefault(l_.split('@')[0], []).append((int(l_.split('@')[1]) if '@' in l_ else 0, i_))
+            AD['chain'] = {**dict(floor=.25, power=.5, look=3), **AD['chain']}; nl_ = int(AD['chain']['look'])
+            nx_ = torch.full((G_, nl_), -1, dtype=torch.long, device=self.dev)   # the next `look` later starts (a start in the middle of a fast phase may never work: look past it)
+            for v_ in ch_.values():
+                v_ = [i_ for _, i_ in sorted(v_)]
+                for n_, i0_ in enumerate(v_):
+                    for j_, i1_ in enumerate(v_[n_+1:n_+1+nl_]): nx_[i0_, j_] = i1_
+            self.a_next = nx_
+        for rx_, sh_ in (AD.get('group') or []):
+            m_ = torch.as_tensor([bool(re_.search(rx_, l_)) for l_ in lab_], device=self.dev); assert bool(m_.any()), f'adapt.group: nothing matches {rx_}'; self.a_grp.append((m_, float(sh_)))
+        self.a_bst = []
+        for rx_, f_ in (AD.get('boost') or []):   # (12-22) members whose label matches: weight x f, on top of cls_boost (called once: _adapt_tables runs at construction only)
+            m_ = torch.as_tensor([bool(re_.search(rx_, l_)) for l_ in lab_], device=self.dev); assert bool(m_.any()), f'adapt.boost: nothing matches {rx_}'; self.a_boost[m_] *= float(f_); self.a_bst.append(m_)
+        self._adapt_w()
+
+    def _adapt_w(self):
+        """(12-22) the member sampling probabilities from the decayed success counts"""
+        AD = self.adapt; allowed = sorted({c for L in self.levels[:self.level+1] for c in L if len(self.members[c])}); pr = torch.zeros_like(self.mw)
+        for c in allowed: pr[self.members[c]] = 1./(len(allowed)*len(self.members[c]))
+        for m_, sh_ in getattr(self, 'a_grp', []):   # (12-22) a label group's fixed share of its class's prior
+            for c in allowed:
+                ii = self.members[c]; mm = m_[ii]
+                if bool(mm.any()) and not bool(mm.all()): tot = pr[ii].sum(); pr[ii[mm]] = tot*sh_/int(mm.sum()); pr[ii[~mm]] = tot*(1.-sh_)/int((~mm).sum())
+        s = (self.aK+float(AD['pseudo'])*float(AD['prior']))/(self.aN+float(AD['pseudo'])); fl = float(AD['floor'])
+        w = pr*self.a_boost*(fl+(1.-fl)*(1.-s).clamp(0., 1.)**float(AD['power']))
+        if getattr(self, 'a_next', None) is not None:   # (12-22) backward curriculum along the mid-reference starts of a clip
+            CH = AD['chain']; has = self.a_next[:, 0] >= 0; sn = torch.where(self.a_next >= 0, s[self.a_next.clamp(min=0)], torch.zeros_like(s)[:, None]).amax(1)
+            sn = torch.where(has, sn, torch.ones_like(s)).clamp(0., 1.)   # the best of the next later starts; 1 for the latest start and for clips without such members
+            w = w*(float(CH['floor'])+(1.-float(CH['floor']))*sn**float(CH['power']))
+        self.mw.copy_(w/w.sum()); self.a_s = s
+
     def _sample(self, n):
+        if self.mw is not None: return torch.multinomial(self.mw, n, replacement=True, generator=self.gen)
         allowed = sorted({c for L in self.levels[:self.level+1] for c in L if len(self.members[c])})
         ci = torch.as_tensor(allowed, device=self.dev)[torch.randint(len(allowed), (n,), device=self.dev, generator=self.gen)]; out = torch.empty(n, dtype=torch.long, device=self.dev)
         for c in allowed:
@@ -576,13 +643,18 @@ class InHandGoal:
         tl = lambda i: torch.where(rot, torch.full_like(ds, float(G['tol_deg'][i])), torch.full_like(ds, float(G['tol_mm'][i]))); self.g_lo, self.g_hi = tl(0), tl(1)
         self.g_T = self.ref_Tg if getattr(self, 'ref_Tg', None) is not None else torch.full((nG,), self.ref, dtype=torch.long, device=dev)
         self.g_cap = (self.g_T.float()*float(G['time_scale'])).round().long(); self.env.max_episode_length = int(self.g_cap.max())+2
-        self.ph = torch.zeros(N, dtype=torch.long, device=dev); self.phf = torch.zeros(N, device=dev); self.g_rate = torch.ones(N, device=dev)
+        self.ph = torch.zeros(N, dtype=torch.long, device=dev); self.phf = torch.zeros(N, device=dev); self.g_rate = torch.ones(N, device=dev); self.g_D = torch.zeros(N, device=dev)
         self.g_mph = torch.zeros(N, device=dev); self.g_mt = torch.zeros(N, dtype=torch.long, device=dev)
         self.gst = torch.zeros(len(self.CN), 4, device=dev); self.gse = torch.zeros(3, device=dev); self.gate = G
         self.gate_summary = {'main_motion': ['roll' if r_ else 'axial' for r_ in rot.tolist()], 'asked': [round(float(v), 1) for v in self.gP[:, -1].tolist()], 'cap_steps': self.g_cap.tolist(), **G}
+        self.g_x = None; self.gxs = torch.zeros(2, device=dev); X_ = G.get('extra')   # (12-22) extra: these members also wait for the twist and the sideways place
+        if X_:
+            import re; assert self.ref_multi and self.ref_labels is not None, 'gate.extra needs a reference family with labels'
+            pat = re.compile(X_['match']); gx = torch.as_tensor([bool(pat.search(l_)) for l_ in self.ref_labels], device=dev); assert bool(gx.any()), 'gate.extra.match selects no reference'
+            self.g_x = gx; self.gx = tuple(float(v_) for v_ in (*X_['tol_deg'], *X_['tol_mm'])); self.gate_summary['extra_members'] = int(gx.sum())
 
     def _gate_reset(self, ids):
-        self.ph[ids] = 0; self.phf[ids] = 0.; self.g_rate[ids] = 1.; self.g_mph[ids] = 0.; self.g_mt[ids] = 0; self.env.tf_T[ids] = self.g_cap[self.g[ids]]
+        self.ph[ids] = 0; self.phf[ids] = 0.; self.g_rate[ids] = 1.; self.g_mph[ids] = 0.; self.g_mt[ids] = 0; self.g_D[ids] = 0.; self.env.tf_T[ids] = self.g_cap[self.g[ids]]
 
     def _gate_step(self, Lp, LR):
         """once per control step, after the physics and the clock's increment, before the reward: move each world's reference index on, set the episode end"""
@@ -590,7 +662,14 @@ class InHandGoal:
         x = torch.where(self.g_rot[g], torch.rad2deg(self.spec.roll_now(LR)), -(LR[:, :, 2]*Lp).sum(-1)*1e3-self.g_s0[g]); p = self.g_sgn[g]*x   # the progress done
         P0, P1 = self.gP[g, self.ph.clamp(max=T1)], self.gP[g, (self.ph+1).clamp(max=T1)]
         rate = ((self.g_hi[g]-(P1-p))/(self.g_hi[g]-self.g_lo[g])).clamp(0., 1.); rate = torch.where(P1 > P0, rate, torch.ones_like(rate))
-        self.phf = self.phf+rate; self.ph = self.phf.floor().long(); self.g_rate = rate
+        gD = torch.where(P1 > P0, ((P1-p)-self.g_lo[g])/(self.g_hi[g]-self.g_lo[g]), torch.zeros_like(rate))   # (12-22) the same errors as a deficit: rate = 1 - clamp(gD, 0, 1); gD - 1 = how far past the closing limit (spec.rew.w_gate_x)
+        if self.g_x is not None:   # (12-22) extra members: + the twist and sideways ERROR to the frame asked next
+            k1 = (self.ph+1).clamp(max=T1); Lr = self.r_L[g, k1]; er_ = torch.rad2deg((self.spec.roll_now(LR)-self.spec.rroll[g, k1]).abs())
+            dv = Lp-Lr[:, :3, 3]; zr = Lr[:, :3, 2]; es_ = (dv-zr*(dv*zr).sum(-1, keepdim=True)).norm(dim=-1)*1e3; a0, a1, m0, m1 = self.gx
+            rx = torch.minimum(((a1-er_)/(a1-a0)).clamp(0., 1.), ((m1-es_)/(m1-m0)).clamp(0., 1.)); xm = self.g_x[g]; rate = torch.where(xm, torch.minimum(rate, rx), rate)
+            gD = torch.where(xm, torch.maximum(gD, torch.maximum((er_-a0)/(a1-a0), (es_-m0)/(m1-m0))), gD)
+            self.gxs += torch.stack([(rx*xm).sum(), xm.float().sum()])
+        self.phf = self.phf+rate; self.ph = self.phf.floor().long(); self.g_rate = rate; self.g_D = gD
         adv = (self.phf-self.g_mph) >= float(G['stall_frames']); self.g_mph = torch.where(adv, self.phf, self.g_mph); self.g_mt = torch.where(adv, c, self.g_mt)
         Tg = self.g_T[g]; cap = self.g_cap[g]; fin = self.ph >= Tg; stall = ~fin & ((c-self.g_mt) >= int(round(float(G['stall_s'])/.02))); late = ~fin & ~stall & (c >= cap)
         end = fin | stall | late; e.tf_T = torch.where(end, c, cap+1)   # the env ends the episode (time-out) at clock >= tf_T
@@ -645,6 +724,7 @@ class InHandGoal:
                                     held*self.prog[done], held*self.pmax[done], held*tall.float())):
                 self.cst[:, k_].index_add_(0, c, v)
             self.an_it[:, 0].index_add_(0, c, one); self.an_it[:, 1].index_add_(0, c, self.kach[done].float())
+            if self.adapt is not None: gg_ = self.g[done]; self.a_it[:, 0].index_add_(0, gg_, one); self.a_it[:, 1].index_add_(0, gg_, ok.float())
 
     # ------------------------------------------------------------------ history / latent / style features
     def _push(self):
@@ -792,6 +872,13 @@ class InHandGoal:
                 for k_, lab in ((3, 'end_rel_mm'), (4, 'end_rel_deg'), (5, 'end_wrist_mm'), (6, 'end_wrist_deg'), (7, 'max_wrist_mm'), (9, 'end_contacts')): out[f'ihg_{lab}_{nm}'] = float(W_[c, k_])/h
                 if nm.startswith('ax'): out[f'ihg_end_prog_{nm}'] = float(W_[c, 10])/h; out[f'ihg_max_prog_{nm}'] = float(W_[c, 11])/h
                 out[f'ihg_end_tips_all_{nm}'] = float(W_[c, 12])/h
+        if self.adapt is not None:   # (12-22) member sampling by failure rate
+            d_ = float(self.adapt['decay']); self.aN = d_*self.aN+self.a_it[:, 0]; self.aK = d_*self.aK+self.a_it[:, 1]; self.a_it.zero_(); self._adapt_w()
+            for c, nm in enumerate(self.CN):
+                if len(self.members[c]): out[f'ihg_adapt_share_{nm}'] = float(self.mw[self.members[c]].sum())
+            out['ihg_adapt_w_max'] = float(self.mw.max())*len(self.mw); out['ihg_adapt_w_min'] = float(self.mw.min())*len(self.mw)
+            for i_, (m_, _) in enumerate(getattr(self, 'a_grp', [])): out[f'ihg_adapt_share_grp{i_}'] = float(self.mw[m_].sum())
+            for i_, m_ in enumerate(getattr(self, 'a_bst', [])): out[f'ihg_adapt_share_bst{i_}'] = float(self.mw[m_].sum())   # (12-22) adapt.boost groups: their share of all worlds
         newest = self.levels[self.level] if self.level < len(self.levels) else []
         if self.level+1 < len(self.levels) and self.its_at_level >= int(self.cfg['min_its']) and len(self.win) == int(self.cfg['window_its']):
             if all(float(W_[c, 0]) >= 20 and float(W_[c, 2]/W_[c, 0]) >= float(self.cfg['promote']) for c in newest) or self.its_at_level >= int(self.cfg['max_its']):
@@ -812,6 +899,7 @@ class InHandGoal:
             out[f'ihg_sigma_{nm}'] = float(self.sig[c])
         if getattr(self, 'gate', None) is not None:   # (12-16) the progress-gated reference: mean rate, how the episodes ended, how far the index got
             gs, ge = self.gst.cpu().numpy(), self.gse.cpu().numpy(); self.gst.zero_(); self.gse.zero_(); ne = max(float(ge.sum()), 1.)
+            if self.g_x is not None: out['ihg_gate_rate_extra'] = float(self.gxs[0]/self.gxs[1].clamp(min=1.)); self.gxs.zero_()
             out['ihg_gate_rate'] = float(gs[:, 1].sum()/max(gs[:, 0].sum(), 1.)); out.update({f'ihg_gate_end_{k_}': float(ge[i_]/ne) for i_, k_ in enumerate(('done', 'stall', 'cap'))})
             for c, nm in enumerate(self.CN):
                 if gs[c, 0] > 0: out[f'ihg_gate_rate_{nm}'] = float(gs[c, 1]/gs[c, 0])
@@ -819,7 +907,7 @@ class InHandGoal:
         n = max(self.st.get('n', 0.), 1.); na = max(self.st.get('act', 0.), 1.)
         out.update({f'ihg_{k_}': self.st.get(k_, 0.)/n for k_ in ('E', 'ker', 'dda', 'hp', 'hr', 'cp', 'cr', 'P', 'wmm', 'touch', 'stab', 'stabV', 'tips')})
         out['ihg_tips_final_phase'] = self.st.get('tips_fin', 0.)/max(self.st.get('n_fin', 0.), 1.)
-        if getattr(self, 'spec', None) is not None: out.update({f'ihg_spec_{k_}': self.st.get(k_, 0.)/n for k_ in ('sq', 'so', 'sw', 'sg', 'srate', 'sacc', 'sax', 'sroll', 'roll_deg', 'sgp', 'sgq', 'sgt', 'ax_mm', 'acc_lin', 'acc_ang', 'acc_big', 'jv_err', 'jv_mag', 'sres', 'res_deg', *(('scvol', 'ovl', 'ovl_ok') if self.spec.cv is not None else ()))})
+        if getattr(self, 'spec', None) is not None: out.update({f'ihg_spec_{k_}': self.st.get(k_, 0.)/n for k_ in ('sq', 'so', 'sw', 'sg', 'srate', 'sacc', 'sax', 'sroll', 'roll_deg', *(('sside', 'side_mm') if float(self.cfg.get('w_obj_side', 0.)) else ()), *(('stip', 'tipo_mm') if float(self.cfg.get('w_obj_tip', 0.)) else ()), 'sgp', 'sgq', 'sgt', *(('sgi',) if float(self.cfg.get('w_fg_in', 0.)) else ()), *(('sgx', 'gx_closed') if float(self.cfg.get('w_gate_x', 0.)) else ()), 'ax_mm', 'acc_lin', 'acc_ang', 'acc_big', 'jv_err', 'jv_mag', 'sres', 'res_deg', *(('scvol', 'ovl', 'ovl_ok') if self.spec.cv is not None else ()))})
         if getattr(self, 'spec', None) is not None and self.st.get('tip_n', 0.) > 0: out.update({f'ihg_spec_tip_mm_{f_[:5]}': self.st.get(f'tip_f{i_}', 0.)/max(self.st['tip_n'], 1.) for i_, f_ in enumerate(self.spec.FN)})   # (12-12) final phase: each finger's distance to its place on the pipette
         if getattr(self, 'spec', None) is not None and self.st.get('fin_n', 0.) > 0: out.update({f'ihg_spec_fq_deg_{f_[:5]}': self.st.get(f'fq_f{i_}', 0.)/max(self.st['fin_n'], 1.) for i_, f_ in enumerate(self.spec.FN)})   # final phase: each finger's joint rms vs the goal grip
         if 'style_still' in self.st: out['ihg_style_still'] = self.st['style_still']/n   # (12-08) D's reward for a still window (subtracted)
@@ -835,12 +923,17 @@ class InHandGoal:
         self.st = {}
         return out
 
-    def state_dict(self): return {'level': self.level, 'its_at_level': self.its_at_level, 'sigma': self.sig.tolist(), 'an': self.an.tolist(), 'stab_on': self.stab_on, 'stab_its': self.stab_its}
+    def state_dict(self):
+        d = {'level': self.level, 'its_at_level': self.its_at_level, 'sigma': self.sig.tolist(), 'an': self.an.tolist(), 'stab_on': self.stab_on, 'stab_its': self.stab_its}
+        if self.adapt is not None: d['adapt'] = {'N': self.aN.tolist(), 'K': self.aK.tolist()}   # (12-22) per member: decayed episodes / successes
+        return d
 
     def load_state_dict(self, s):
         self.level = int(s['level']); self.its_at_level = int(s['its_at_level'])
         if 'sigma' in s: self.sig[:] = torch.as_tensor(s['sigma'], device=self.dev); self.an[:] = torch.as_tensor(s['an'], device=self.dev)
         self.stab_on = bool(s.get('stab_on', False)); self.stab_its = int(s.get('stab_its', 0))
+        if self.adapt is not None and s.get('adapt') and len(s['adapt']['N']) <= len(self.aN):   # (12-22) a family grown by appended members keeps the counts of the old ones
+            n_ = len(s['adapt']['N']); self.aN[:n_] = torch.as_tensor(s['adapt']['N'], device=self.dev); self.aK[:n_] = torch.as_tensor(s['adapt']['K'], device=self.dev); self._adapt_w()
 
     def torch_state(self): return {'D': self.D.state_dict(), 'opt': self.opt.state_dict()}
 

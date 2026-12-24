@@ -279,7 +279,10 @@ class BimanualGpuEnv:
         if 'friction_hand_object' in d or 'friction_pipette_tube' in d or getattr(self, 'x_tors_rng', None) is not None:
             pf = m0['pair_friction'][None].repeat(n, 1, 1)
             if getattr(self, 'x_tors_rng', None) is not None:   # (12-01) per-world torsion [m], log-uniform, set before the friction factor scales it
-                t_ = torch.exp(self._uni((n,), self.x_tors_rng)); pf[:, self.pair_ho, 2] = t_[:, None]; self.x_tors[ids] = t_
+                t_ = torch.exp(self._uni((n,), self.x_tors_rng))
+                nf_ = float(d.get('torsion_hand_object_nom_frac', 0.))   # (12-22) this share of the worlds gets the SCENE's torsion instead of a draw (the nominal evaluation's
+                if nf_ > 0.: t_ = torch.where(torch.rand(n, device=self.device, generator=self.gen_dr) < nf_, torch.full_like(t_, float(self.m0_tors.mean())), t_)   # value, 0.15 = the top of the log-uniform range, was rarely drawn)
+                pf[:, self.pair_ho, 2] = t_[:, None]; self.x_tors[ids] = t_
             if 'friction_hand_object' in d:
                 x = self._uni((n,), d['friction_hand_object'])
                 if 'friction_hand_object_low' in d:   # (11-15, pickup) this fraction of worlds draws from the low range (hard cases oversampled)

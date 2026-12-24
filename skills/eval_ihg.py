@@ -13,7 +13,8 @@ p = argparse.ArgumentParser(); p.add_argument('config', type=Path); p.add_argume
 p.add_argument('--dr', action='store_true'); p.add_argument('--ckpt', type=Path); p.add_argument('--seed', type=int, default=7); p.add_argument('--goals')
 p.add_argument('--out', type=Path); p.add_argument('--record', type=Path); p.add_argument('--trace', action='store_true')
 p.add_argument('--act-noise', type=float, default=0., help='(12-13, test) Gaussian exploration noise of this std added to the policy action'); p.add_argument('--noise-hold', type=int, default=1, help='steps one noise sample is held (1 = white, as in training)')
-p.add_argument('--per-goal', type=int, help='(12-08) every goal of the file this many times (instead of --per-class random picks)'); a = p.parse_args()
+p.add_argument('--per-goal', type=int, help='(12-08) every goal of the file this many times (instead of --per-class random picks)')
+p.add_argument('--set-act', help='(12-22, test) fix policy output slots to values, e.g. "6=0,7=0,8=0,9=0" (slot = index in the policy output: 0-5 wrist, 6-25 the 20 finger joints in actuator order)'); a = p.parse_args()
 C = json.loads(a.config.read_text()); rel = lambda x: (Path(x) if Path(x).is_absolute() else (a.config.parent/x)).resolve()
 X = json.loads(json.dumps(C['extras']))
 if not a.dr: X.pop('perturb', None)
@@ -56,6 +57,8 @@ reached = torch.zeros(N, dtype=torch.bool, device=env.device); wmax = torch.zero
 with torch.inference_mode():
     for t in range(T+2):
         act = pol(env.get_observations()) if pol is not None else torch.zeros(N, env.nu, device=env.device)
+        if a.set_act and pol is not None:
+            for kv_ in a.set_act.split(','): act[:, int(kv_.split('=')[0])] = float(kv_.split('=')[1])
         if a.act_noise > 0:
             if _ns % max(1, a.noise_hold) == 0: _nz = torch.randn_like(act)
             act = act+a.act_noise*_nz; _ns += 1

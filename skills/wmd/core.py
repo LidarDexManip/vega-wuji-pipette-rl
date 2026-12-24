@@ -88,8 +88,18 @@ def tables(env, h):
     if P is not None: assert P['ids'].tolist() == [T.wb]
     T.rh = h.rh.long(); T.nrh = len(T.rh); T.stab_K = int(C['stab_K']); assert env.av[7:27].tolist() == list(range(7, 27))
     T.nctx = 4+54+20; T.ndrv = env.dr_vec.shape[1]
-    # the holding hand's kinematic tree below the wrist (wrist frame): for the model's geometric inputs (hand links relative to the pipette)
-    wb = T.wb; sub = [b_ for b_ in range(m.nbody) if b_ != wb and _under(m, b_, wb)]; ix = {b_: i for i, b_ in enumerate(sub)}; dep = []; rows = []
+    T.hk = hand_tree(env, T.wb, h.rh)   # the holding hand's kinematic tree below the wrist (wrist frame): for the model's geometric inputs (hand links relative to the pipette)
+    # (12-22) member sampling by failure rate (the real env's probabilities, updated in place), the gate's extra criteria, the finger-place term
+    T.mw = getattr(h, 'mw', None); T.g_x = getattr(h, 'g_x', None); T.gx = getattr(h, 'gx', None)
+    T.rtip = sp.rtip.float() if getattr(sp, 'rtip', None) is not None else None; T.tip_i = sp.tipo_i if T.rtip is not None else None
+    return T
+
+
+def hand_tree(env, wb, rh):
+    """the holding hand's kinematic tree below the wrist body wb (wrist frame) + the pad centre of each contact link rh: the tables of hand_pts"""
+    import numpy as np, mujoco
+    m = env.mjm; dev = env.device; f = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float32, device=dev)
+    sub = [b_ for b_ in range(m.nbody) if b_ != wb and _under(m, b_, wb)]; ix = {b_: i for i, b_ in enumerate(sub)}; dep = []; rows = []
     for b_ in sub:
         q = np.zeros(9); mujoco.mju_quat2Mat(q, m.body_quat[b_]); nj = int(m.body_jntnum[b_]); assert nj <= 1; j = int(m.body_jntadr[b_]) if nj else -1; par = int(m.body_parentid[b_])
         if nj: assert m.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE and 7 <= int(m.jnt_qposadr[j]) < 27
@@ -99,11 +109,10 @@ def tables(env, h):
         dep.append(d_)
     lg = lambda *a_: torch.as_tensor(np.asarray(a_[0]), dtype=a_[1], device=dev); dep = np.asarray(dep)
     cen = []
-    for i in h.rh.tolist():   # each contact link: the mean centre of its collision geoms, in its body frame
+    for i in rh.tolist():   # each contact link: the mean centre of its collision geoms, in its body frame
         b_ = m.body(env.x_link_names[i]).id; gg = [g_ for g_ in range(m.ngeom) if int(m.geom_bodyid[g_]) == b_ and int(env.x_gl[g_]) == i]; cen.append((ix.get(b_, len(sub)), np.mean([m.geom_pos[g_] for g_ in gg], 0) if gg else np.zeros(3)))   # the palm = the wrist body itself -> the extra slot
-    T.hk = dict(par=lg([r[0] for r in rows], torch.long), pos=f([r[1] for r in rows]), R=f([r[2] for r in rows]), has=lg([r[3] for r in rows], torch.bool), ax=f([r[4] for r in rows]), an=f([r[5] for r in rows]),
+    return dict(par=lg([r[0] for r in rows], torch.long), pos=f([r[1] for r in rows]), R=f([r[2] for r in rows]), has=lg([r[3] for r in rows], torch.bool), ax=f([r[4] for r in rows]), an=f([r[5] for r in rows]),
                 qi=lg([r[6] for r in rows], torch.long), lv=[lg(np.flatnonzero(dep == d_), torch.long) for d_ in range(int(dep.max())+1)], li=lg([c_[0] for c_ in cen], torch.long), lc=f([c_[1] for c_ in cen]))
-    return T
 
 
 def _under(m, b, root):
@@ -232,7 +241,19 @@ class Port:
         if not noise: return torch.nan_to_num(torch.cat(clean, 1), 0., 0., 0.).clamp(-1e3, 1e3), oc
         rn = lambda x, s: x+float(s)*torch.randn_like(x)
         Rn = K.LR@rodrigues(math.radians(nz['obj_deg'])*torch.randn(N, 3, device=dev)) if nz['obj_deg'] else K.LR
-        noisy = ref+[rn(q, nz['q']), rn(qd, nz['qd']), rn(vlw, nz['wv']), rn(vaw, nz['ww']), A, offs, rn(K.Lp, nz['obj_mm']*1e-3), six(Rn), rn(rerr, math.radians(nz['obj_deg']))/math.pi]
+        own = [rn(q, nz['q']), rn(qd, nz['qd']), rn(vlw, nz['wv']), rn(vaw, nz['ww'])]; Lpn = rn(K.Lp, nz['obj_mm']*1e-3)   # the draws in their earlier order
+        own += [A, offs, Lpn, six(Rn), rn(rerr, math.radians(nz['obj_deg']))/math.pi]
+        refn = ref; wmm, wdg = nz.get('wrist_mm') or 0., nz.get('wrist_deg') or 0.
+        if nz.get('ref_obj') or wmm or wdg:   # (12-23) Spec.observe's obs_noise.ref_obj / wrist_mm / wrist_deg: the actor's wrist-target / relation-error blocks from the estimates
+            Lx, Wx = Lc, W
+            if nz.get('ref_obj'): Lx = Lc.clone(); Lx[:, :3, :3] = Rn; Lx[:, :3, 3] = Lpn
+            if wmm or wdg:
+                E = torch.eye(4, device=dev).repeat(N, 1, 1); E[:, :3, :3] = rodrigues(math.radians(wdg)*torch.randn(N, 3, device=dev)); E[:, :3, 3] = wmm*1e-3*torch.randn(N, 3, device=dev); Wx = W@E
+            refn = list(ref)
+            for i, o in enumerate(T.off):
+                k = (kb+o).clamp(max=T.T1); Wl = torch.linalg.solve(Wx, S['W0']@T.rW[g, k]); dL = torch.linalg.solve(Lx, T.r_L[g, k])
+                refn[10*i+4:10*i+6] = [Wl[:, :3, 3], six(Wl[:, :3, :3])]; refn[10*i+8:10*i+10] = [dL[:, :3, 3], rotvec(dL[:, :3, :3])]
+        noisy = refn+own
         return torch.nan_to_num(torch.cat(noisy, 1), 0., 0., 0.).clamp(-1e3, 1e3), oc
 
     def acc_term(self, S, Nx):
@@ -258,6 +279,12 @@ class Port:
         x = torch.where(T.g_rot[g], torch.rad2deg(S['roll']), -(LR[:, :, 2]*Lp).sum(-1)*1e3-T.g_s0[g]); p = T.g_sgn[g]*x
         P0, P1 = T.gP[g, S['ph'].clamp(max=T.T1)], T.gP[g, (S['ph']+1).clamp(max=T.T1)]
         gr = ((T.g_hi[g]-(P1-p))/(T.g_hi[g]-T.g_lo[g])).clamp(0., 1.); gr = torch.where(P1 > P0, gr, torch.ones_like(gr))
+        gD = torch.where(P1 > P0, ((P1-p)-T.g_lo[g])/(T.g_hi[g]-T.g_lo[g]), torch.zeros_like(gr))   # (12-22) the deficit (inhand_goal._gate_step, spec.rew.w_gate_x)
+        if T.g_x is not None:   # (12-22) extra members: + the twist and sideways error to the frame asked next (inhand_goal._gate_step)
+            k1 = (S['ph']+1).clamp(max=T.T1); Lr_ = T.r_L[g, k1]; er_ = torch.rad2deg((S['roll']-T.rroll[g, k1]).abs()); dv_ = Lp-Lr_[:, :3, 3]; zr_ = Lr_[:, :3, 2]
+            es_ = (dv_-zr_*(dv_*zr_).sum(-1, keepdim=True)).norm(dim=-1)*1e3; a0, a1, m0, m1 = T.gx
+            rx = torch.minimum(((a1-er_)/(a1-a0)).clamp(0., 1.), ((m1-es_)/(m1-m0)).clamp(0., 1.)); gr = torch.where(T.g_x[g], torch.minimum(gr, rx), gr)
+            gD = torch.where(T.g_x[g], torch.maximum(gD, torch.maximum((er_-a0)/(a1-a0), (es_-m0)/(m1-m0))), gD)
         S['phf'] = S['phf']+gr; S['ph'] = S['phf'].floor().long(); S['g_rate'] = gr
         adv = (S['phf']-S['g_mph']) >= T.stall_frames; S['g_mph'] = torch.where(adv, S['phf'], S['g_mph']); S['g_mt'] = torch.where(adv, c, S['g_mt'])
         Tg = T.g_T[g]; cap = T.g_cap[g]; fin = S['ph'] >= Tg; stall = ~fin & ((c-S['g_mt']) >= T.stall_steps); late = ~fin & ~stall & (c >= cap)
@@ -275,8 +302,15 @@ class Port:
         epm, erd, rq = ep_f*1e3, torch.rad2deg(er_f), torch.rad2deg((dqg**2).mean(1).sqrt())
         kgp = gg*(.5*torch.exp(-.5*((epm/R['s_goal_mm'])**2+(erd/R['s_goal_deg'])**2))+.5*torch.exp(-.5*((epm/R['s_goal_wide_mm'])**2+(erd/R['s_goal_wide_deg'])**2)))
         kgq = gg*(.5*torch.exp(-.5*(rq/R['s_goal_q_deg'])**2)+.5*torch.exp(-.5*(rq/R['s_goal_q_wide_deg'])**2))
+        kgi = gg*torch.sigmoid((R['in_mm']-epm)/R['in_tau_mm'])*torch.sigmoid((R['in_deg']-erd)/R['in_tau_deg']) if R['w_fg_in'] else torch.zeros_like(kgp)   # (12-22) the success zone (Spec.reward fg_in)
+        if R['w_fg_in'] and R.get('in_wrist_mm', 0.) > 0: kgi = kgi*torch.sigmoid((R['in_wrist_mm']-ep_w*1e3)/R['in_tau_wrist_mm'])*torch.sigmoid((R['in_wrist_deg']-torch.rad2deg(er_w))/R['in_tau_wrist_deg'])   # (12-22) + the wrist part
         ea = ((-(LR[:, :, 2]*Lp).sum(-1))-(-(gL[:, :3, 2]*gL[:, :3, 3]).sum(-1))).abs()*1e3; ka = .5*(1.-ea/R['ax_lin_mm']).clamp(min=0.)+.5*torch.exp(-.5*(ea/R['ax_s_mm'])**2)
+        dv = Lp-gL[:, :3, 3]; zr = gL[:, :3, 2]; esd = (dv-zr*(dv*zr).sum(-1, keepdim=True)).norm(dim=-1)*1e3; kd = .5*(1.-esd/R['side_lin_mm']).clamp(min=0.)+.5*torch.exp(-.5*(esd/R['side_s_mm'])**2)   # (12-20) sideways
         erl = torch.rad2deg((S['roll']-T.rroll[g, kk]).abs()); kr = .5*(1.-erl/R['roll_lin_deg']).clamp(min=0.)+.5*torch.exp(-.5*(erl/R['roll_s_deg'])**2)
+        kt = torch.zeros_like(kq)
+        if T.rtip is not None:   # (12-22) each finger's place on the pipette (Spec.reward obj_tip)
+            Po = torch.einsum('nji,nkj->nki', LR, hand_pts(T.hk, S['qf'])[:, T.tip_i]-Lp[:, None]); et = (Po-T.rtip[g, kk]).norm(dim=-1).reshape(-1, 5, 2).mean(-1)*1e3
+            kt = (.5*(1.-et/R['tipo_lin_mm']).clamp(min=0.)+.5*torch.exp(-.5*(et/R['tipo_s_mm'])**2)).mean(-1)
         rb = (S['reached'] & ~S['paid']).float(); S['paid'] = S['paid'] | S['reached']
         lin = S['Ov']; an_ = mv(S['OR'], S['Ow']); ok = ~S['vfresh']; acc = (lin-S['v_prev'])/T.dtc; alp = (an_-S['w_prev'])/T.dtc; S['v_prev'] = lin.clone(); S['w_prev'] = an_.clone(); S['vfresh'] = torch.zeros_like(S['vfresh'])
         ra = ((acc.norm(dim=-1)-R['acc_dead_a']).clamp(min=0.)/R['acc_a0'])**2+((alp.norm(dim=-1)-R['acc_dead_al']).clamp(min=0.)/R['acc_al0'])**2
@@ -284,13 +318,14 @@ class Port:
         if ra_hat is not None: ra = ra_hat.clamp(min=0.)*ok.float()   # the model's own estimate of the expected cost (its mean velocities hide the spikes)
         rres = ((torch.rad2deg(S['a_cur'][:, 6:]*T.fsc)/R['s_res_deg'])**2).mean(1).clamp(max=R['res_cap'])
         rst = (((v3**3)/T.gV[g]).clamp(min=0.)**(1./3.)).clamp(max=1.)
-        add = (R['w_q']*kq+R['w_obj']*ko+R['w_obj_ax']*ka+R['w_obj_roll']*kr+R['w_wrist']*kw)*gr+R['w_fg_pose']*kgp+R['w_fg_q']*kgq+R['w_reach']*rb-R['w_rate']*rate-R['w_acc']*ra-R['w_res']*rres+T.w_stab*ssc*rst
+        rgx = (gD-1.).clamp(0., R['gate_x_cap']) if R.get('w_gate_x') else torch.zeros_like(gr)   # (12-22) a closed gate: how far past the closing limit (Spec.reward gate_x)
+        add = (R['w_q']*kq+R['w_obj']*ko+R['w_obj_ax']*ka+R['w_obj_roll']*kr+R['w_obj_side']*kd+R['w_obj_tip']*kt+R['w_wrist']*kw)*gr+R['w_fg_pose']*kgp+R['w_fg_q']*kgq+R['w_fg_in']*kgi+R['w_reach']*rb-R['w_rate']*rate-R['w_acc']*ra-R['w_res']*rres-R.get('w_gate_x', 0.)*rgx+T.w_stab*ssc*rst
         rew = torch.nan_to_num((add-T.term_fail*fail.float())*T.RS, 0., 0., 0.)
         endt = c >= S['tf_T']; success = endt & ~fail; done = fail | success
         SU = T.SU; pts, rts = self.tol(S, SU); okk = success & (ep_f < pts) & (er_f < rts) & (ep_w*1e3 < SU['wrist_mm']) & (torch.rad2deg(er_w) < SU['wrist_deg'])
-        wt = dict(q=R['w_q']*kq*gr, obj=R['w_obj']*ko*gr, ax=R['w_obj_ax']*ka*gr, roll=R['w_obj_roll']*kr*gr, wrist=R['w_wrist']*kw*gr, fg_pose=R['w_fg_pose']*kgp, fg_q=R['w_fg_q']*kgq, reach=R['w_reach']*rb, rate=-R['w_rate']*rate,
-                  acc=-R['w_acc']*ra, res=-R['w_res']*rres, stab=T.w_stab*ssc*rst, fail=-T.term_fail*fail.float())
-        info = dict(wt=wt, fail=fail, ok=okk, ok_pose=success & (ep_f < pts) & (er_f < rts), ep_f=ep_f, er_f=er_f, ep_w=ep_w, er_w=er_w, terms=dict(kq=kq, ko=ko, ka=ka, kr=kr, kw=kw, kgp=kgp, kgq=kgq, rb=rb, rate=rate, ra=ra, rres=rres, rst=rst, gr=gr))
+        wt = dict(q=R['w_q']*kq*gr, obj=R['w_obj']*ko*gr, ax=R['w_obj_ax']*ka*gr, roll=R['w_obj_roll']*kr*gr, side=R['w_obj_side']*kd*gr, tip=R['w_obj_tip']*kt*gr, wrist=R['w_wrist']*kw*gr, fg_pose=R['w_fg_pose']*kgp, fg_q=R['w_fg_q']*kgq, fg_in=R['w_fg_in']*kgi, reach=R['w_reach']*rb, rate=-R['w_rate']*rate,
+                  acc=-R['w_acc']*ra, res=-R['w_res']*rres, gate_x=-R.get('w_gate_x', 0.)*rgx, stab=T.w_stab*ssc*rst, fail=-T.term_fail*fail.float())
+        info = dict(wt=wt, fail=fail, ok=okk, ok_pose=success & (ep_f < pts) & (er_f < rts), ep_f=ep_f, er_f=er_f, ep_w=ep_w, er_w=er_w, terms=dict(kq=kq, ko=ko, ka=ka, kr=kr, kd=kd, kt=kt, kw=kw, kgp=kgp, kgq=kgq, kgi=kgi, rb=rb, rate=rate, ra=ra, rres=rres, rst=rst, gr=gr, rgx=rgx))
         return rew, done, success, info
 
     # ------------------------------------------------------------------ world-model interface: features of (state, commands), targets, state advance

@@ -27,6 +27,7 @@ p.add_argument('--ov', default='hand', choices=['hand', 'scene'], help='(12-11) 
 p.add_argument('--ov-dist', type=float, default=.27)
 p.add_argument('--plot', action='store_true', help='last column = time plot of the pipette motion in the hand (along its axis, twist) and the largest finger-joint change (replaces the along-axis goal tile)')
 p.add_argument('--gated', action='store_true', help='(12-18) progress-gated runs (record has ph): the REFERENCE tile shows the frame the gate held for this world at that moment, the along-axis policy tile is replaced by the reference in its own time, and the plot draws both (gated = orange, own time = light orange)')
+p.add_argument('--ref-caption', default='REFERENCE the policy was given', help='(12-22) caption of the gated reference tile (goal-only student: it is the evaluator\'s clock, not a policy input)')
 a = p.parse_args()
 Z = dict(np.load(a.rec, allow_pickle=True)); C = json.loads(a.config.read_text()); task = (a.config.parent/C['task']).resolve()
 Gz = np.load(ROOT/a.goals); gi = json.loads(str(Gz['info'])); fn = gi['finger_names']; pick = Z['pick']
@@ -195,7 +196,7 @@ for w in worlds:
             qr = ref_q(Q[0], kk); gs = tile(qr, 'cam_side'); text(gs, (4, 4), 'REFERENCE (%s, kinematic)' % (('retargeted video' if 'Wd' in RF_ALL else 'gait plan') if RF_MULTI else 'demo'), fill=(120, 255, 160), font=FB)
             if a.gated:   # (12-18) gs = the frame the gate held at this step; c4 = the reference in its own time
                 kg = int(gidx(w, len(Q))[kk]); NF = int(RF_ALL['frames'][g]); c4 = tile(qr, 'cam_side'); text(c4, (4, 4), 'REFERENCE in its own time', fill=(120, 255, 160), font=FB); text(c4, (4, TH-22), 'frame %d / %d' % (min(kk, NF-1), NF-1), fill=(255, 220, 120))
-                gs = tile(ref_q(Q[0], kg), 'cam_side'); text(gs, (4, 4), 'REFERENCE the policy was given', fill=(120, 255, 160), font=FB)
+                gs = tile(ref_q(Q[0], kg), 'cam_side'); text(gs, (4, 4), a.ref_caption, fill=(120, 255, 160), font=FB)
                 text(gs, (4, TH-22), 'gated frame %d / %d%s' % (min(kg, NF-1), NF-1, '  (waiting)' if kk > 0 and Z['ph'][kk, w, 1] < .05 else ''), fill=(255, 220, 120))
             if not a.plot: ga = tile(qr, 'cam_axis'); text(ga, (4, 4), 'REFERENCE (along the axis)', fill=(120, 255, 160), font=FB)
         text(c1, (4, 4), ('POLICY, world view  t %4.2f s' if a.ov == 'hand' else 'POLICY (physics, VOC 0)  t %4.2f s') % (kk*.02), font=FB); text(c1, (4, 22), 'wrist off its start: %4.1f mm' % ew, fill=(120, 220, 255))

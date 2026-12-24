@@ -1,0 +1,581 @@
+{
+ "task": "../../tasks/task_p01L4vtecG_left_take4_onilab_rl_soft_lean",
+ "out": "../runs/kin_p01L4ihgH136WMfs1q_left_g3",
+ "num_envs": 16384,
+ "max_env_steps": 3200000000.0,
+ "wall_hours": 36.0,
+ "ckpt_minutes": 60,
+ "latest_minutes": 5,
+ "dr": {
+  "kp_g1": [
+   0.5,
+   2.0
+  ],
+  "kv_g1": [
+   0.7,
+   1.4
+  ],
+  "kv_g1_x_sqrt_kp": [
+   0.95,
+   1.4
+  ],
+  "arm_delay_ticks": [
+   3,
+   6
+  ],
+  "arm_tau_j34": [
+   0.025,
+   0.05
+  ],
+  "arm_tau_other": [
+   0.15,
+   0.45
+  ],
+  "arm_ff_j34": [
+   0.85,
+   1.0
+  ],
+  "arm_ff_other": [
+   0.58,
+   0.75
+  ],
+  "joint_offset_g1": 0.01,
+  "kp_hand": [
+   0.75,
+   1.25
+  ],
+  "kv_hand": [
+   0.75,
+   1.25
+  ],
+  "frictionloss_hand": [
+   0.008,
+   0.04
+  ],
+  "joint_offset_hand": 0.02,
+  "friction_hand_object": [
+   0.4,
+   2.3333
+  ],
+  "torsion_hand_object": [
+   0.005,
+   0.15
+  ],
+  "friction_pipette_tube": [
+   0.7,
+   1.3
+  ],
+  "object_mass": [
+   0.8,
+   1.2
+  ],
+  "pipette_diameter": [
+   0.9,
+   1.1
+  ],
+  "torsion_hand_object_nom_frac": 0.3
+ },
+ "init_std": 0.35,
+ "reward_scale": 0.01,
+ "group_scale": {
+  "FR": 1.0,
+  "AR": 0.1,
+  "FL": 0.05,
+  "AL": 0.04
+ },
+ "extras": {
+  "real_cmd": true,
+  "ema_alpha": 0.5,
+  "holder": {
+   "stand_xy_mm": 0,
+   "stand_yaw_deg": 0,
+   "stand_centre": "object",
+   "stand_geoms": false,
+   "stand_engage_mm": 15,
+   "rack_xy_mm": 0,
+   "rack_yaw_deg": 0,
+   "blend_s": 2.5,
+   "meas_xy_mm": 0,
+   "meas_yaw_deg": 0,
+   "engage_fix": true,
+   "stand_yaw_neg_frac": 0.3,
+   "table_meas_mm": 0.0,
+   "table_tilt_deg": [
+    0.0,
+    0.0
+   ]
+  },
+  "w": {
+   "contact_set": 0.0,
+   "contact_graph": 0.0,
+   "wrench_support": 0.0,
+   "free_finger_acc": 0.0,
+   "action_rate": 0.0,
+   "elbow_height": 0.0,
+   "joint_margin": 0.0,
+   "finger_jerk": 0.0,
+   "thumb_prior": 0.0,
+   "posture": 0.0,
+   "finger_band": 0.0,
+   "tube_tilt": 0.0,
+   "arm_band": 0.0,
+   "finger_still": 0.0,
+   "pipette_seat": 0.0,
+   "contact_keep": 0.0,
+   "contact_drift": 0.0,
+   "contact_slip": 0.0,
+   "wrench_margin": 0.0,
+   "tip_align": 0.0,
+   "inhand_fine": 0.0,
+   "inhand_axial": 0.0,
+   "pip_upright": 0.0,
+   "inhand_radial": 0.0,
+   "inhand_spin": 0.0,
+   "min_contacts": 0.0,
+   "finger_contacts": 0.0,
+   "final_pose": 0.0,
+   "final_pose_end": 0.0,
+   "alive": 0.0,
+   "term_fail": 1800.0,
+   "goal": 0.0,
+   "smooth": 0.0
+  },
+  "cmd_hz": 100,
+  "clamp_after_ff": true,
+  "band_on_deviation": true,
+  "temporal_off_gates": [
+   "gate_grasp_shift_right",
+   "gate_grasp_shift_left",
+   "gate_regrasp"
+  ],
+  "inhand_fine": {
+   "from_s": 3.48,
+   "sigma_mm": [
+    6.0,
+    20.0
+   ],
+   "axial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "axial_from_s": 3.48,
+   "radial_from_s": 3.48,
+   "radial_sigma_mm": [
+    3.0,
+    10.0
+   ],
+   "spin_sigma_deg": [
+    5.0,
+    15.0
+   ]
+  },
+  "pip_upright": {
+   "from_s": 5.23,
+   "sigma_deg": [
+    5.0,
+    15.0
+   ],
+   "to_s": 5.0
+  },
+  "term_relax": {
+   "from_s": 0.0,
+   "to_s": 99.0,
+   "drop_dist_m": 0.18,
+   "min_rise_m": 0.05,
+   "min_rise_from_s": 0.0
+  },
+  "min_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74,
+   "links": 3
+  },
+  "rel_term": {
+   "from_s": 99.0
+  },
+  "speed_cap": 2.5,
+  "track_w": {
+   "object": 0.0,
+   "link": 0.0,
+   "joint": 0.0,
+   "wrist": 0.0,
+   "world": 0.0
+  },
+  "finger_contacts_cfg": {
+   "from_s": 3.48,
+   "to_s": 10.74
+  },
+  "final_pose": {
+   "csv": "tracker/grips/right_hand_adjusted_grip_20261117.csv",
+   "column": "real_reached_rad",
+   "from_s": 5.43,
+   "ramp_s": 0.5,
+   "sigma_rad": [
+    0.4,
+    0.12
+   ],
+   "held_dist_m": 0.1,
+   "lift_min_m": 0.05,
+   "upright_sigma_deg": [
+    10.0,
+    30.0
+   ]
+  },
+  "active_sides": [
+   "right"
+  ],
+  "perturb": {
+   "rate_hz": 0.2,
+   "force_n": [
+    2.0,
+    15.0
+   ],
+   "torque_nm": [
+    0.0,
+    0.5
+   ],
+   "dur_s": [
+    0.1,
+    0.4
+   ],
+   "bodies": [
+    "right_wrist"
+   ],
+   "start_delay_s": 0.5,
+   "scale": 1.0
+  }
+ },
+ "seed": 921,
+ "ckpt_steps": 50000000.0,
+ "caps": {
+  "coeff": 0.1,
+  "norm": 0.01,
+  "cap": 25.0,
+  "pairs": 8192
+ },
+ "tracker": {
+  "voc_start": 1.0,
+  "voc_kp": 2000.0,
+  "voc_kd": 90.0,
+  "voc_free_frac": 0.3,
+  "warp": [
+   1.0,
+   1.0
+  ],
+  "curriculum": {
+   "success_threshold": 2.0,
+   "window_its": 5,
+   "factor": 0.8,
+   "floor": 0.05,
+   "min_its_per_level": 20
+  },
+  "press_progress_w": 0.0,
+  "voc_zero_by_steps": [
+   50000000.0,
+   200000000.0
+  ],
+  "fine_ramp_steps": null,
+  "timefree": {
+   "horizon_s": 8.5,
+   "scale": {
+    "R_arm": 0.03,
+    "r_": 1.5
+   },
+   "delta": {
+    "R_arm": 0.002,
+    "r_": 0.05
+   }
+  }
+ },
+ "plunger_weight": 8.0,
+ "thumb_press_scale": 2.0,
+ "_note": "H136WMfs1q = stage 2 of the from-scratch run H136WMfs1: continued from its running state (its 5-minute save; fork by resume: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 3.20e9 steps with ONE change: action noise quiet, min_action_std 0.03 -> 0.01, max_action_std 0.5 -> 0.012 (exactly n2's config now, but for seed / names / steps). Forked 12-23 when fs1's standard evaluation at 1,804,075,008 steps showed takes 10-15 from the true start at 90.3 % nominal / 83.3 % randomised (all 85.7 / 86.5 %) and all six takes at 61-87 % from the true start in training; the remaining failures were mostly near misses (within twice the tolerance). Before that: H136WMfs1 = the FINAL SETUP of the H136 line (the config of H136WMn2, whose final checkpoint 8,004,698,112 has every category >= 94 % in the nominal and the randomised evaluation) trained FROM SCRATCH: fresh policy, optimizer, curriculum + sampler state and world model, step 0, no parent checkpoint, seed 921 (user 12-22: \"could you train from scratch to reach this?\"). Two stages, as the line itself went. Stage 1 = this config = exploration: action-std floor 0.03, cap 0.5 (the values of the original from-scratch run H136WM and of the lines that learned takes 10-15 from the true start; the quiet lines did not move that frontier). Stage 2 = a fork by resume named H136WMfs1q with the noise lowered to 0.01-0.012 (n2's values), started once the standard evaluation (deterministic policy, 136 clips x 12 worlds, nominal + randomised) shows takes 10-15 working from the true start; up to 6.4e9 steps are allowed for stage 1. Differences of this config from n2's: min_action_std 0.01 -> 0.03, max_action_std 0.012 -> 0.5, seed, max_env_steps, out, wandb name / tags. Everything else is n2's: reference family video_h136f (340 members = the 136 clips + starts in the middle of the reference for grasp-to-pinch takes 10-15, every 4 frames, + take-18 copies), success 6 mm / 10 deg (+ wrist 15 mm / 15 deg), rewards incl. finger-place obj_tip 30, sideways 20, final-goal fine kernel 3 mm / 5 deg, success zone 50 with its wrist part 12 mm / 12 deg, spike-only acceleration 30, gate + gate.extra (twist / sideways for takes 10-15), sampler adapt (failure rate, backward chain floor 0.1, take-18 group 35 %, to_pinch x 2.5, true starts x 8), randomisation with 30 % nominal-torsion worlds, world-model Dyna (16384 real + 16384 imagined worlds, k = 12, 12 warm-up iterations), assist force to 0 between 5e7 and 2e8 steps, 26-output actor. The history of the setup follows (NOT a parent of this run; n2's note): H136WMn2 = H136WMj2 continued from its running state (its 5-minute save) (fork by resume: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 8.0e9 steps. Changes: noise as n1, and spec.rew in_wrist_mm 12, in_wrist_deg 12, in_tau_wrist_mm 2, in_tau_wrist_deg 2: the success-zone term (weight 50) is multiplied by sigmoid((12 mm - wrist position error) / 2 mm) x sigmoid((12 deg - wrist rotation error) / 2 deg). Reason: the success test also asks for the wrist within 15 mm / 15 deg; clips 7 (slide up; 0 of 12 in every evaluation of this line) and 53 / 58 / 57 / 67 / 70 (rotation, under randomisation) end with the pipette right (1-2 mm) and the wrist 15-20 mm off. Found 12-22: in the final hold the policy slowly adds wrist rotation, arm joint 7 reaches the joint-limit margin of the real robot (5.7 deg away in clip 7), the other joints still move their share and the wrist drifts 7 mm/s. Before that: H136WMj2 = H136WMi1 continued from its running state (its 5-minute save) (fork by resume: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 7.6e9 steps. Changes: sampler only: adapt.boost [['t1[0-5]_grasp_to_pinch_\\d+$', 8]] (new option: weight x 8 for the members whose label matches). Reason: the backward curriculum has reached the true starts, but they got only ~4 % of the takes-10-15 episodes (132 of 3400); the evaluation uses only them. Before that: H136WMi1 = H136WMh5 continued from its running state (its 5-minute save) (fork by resume: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 7.6e9 steps. Changes: sampler only: adapt.chain.floor 0.25 -> 0.1 (starts whose next later starts do not work yet get 10 % weight instead of 25 %), adapt.cls_boost to_pinch 1.5 -> 2.5. Action noise stays 0.03. Before that: H136WMh5 = H136WMh2 continued from its running state (fork by resume from its 5-minute save: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 6.8e9 steps. Changes: new reward term fg_in (the success zone), weight 50: g(k) sigmoid((5 mm - final position error) / 1 mm) sigmoid((8 deg - final rotation error) / 1.7 deg), g(k) = the same ramp as fg_pose. Found 12-22 in the evaluations of H136WMf 5.6e9 and round g: most failed worlds of every category stop 1-4 mm / 2-8 deg outside the success tolerance (6 mm / 10 deg) and stay there (steady); there the final-goal kernels are nearly flat (3 mm layer dead, 40 mm layer flat) and the reach bonus is worth one step. Everything else as H136WMh2 (action noise 0.03) (which already has: (a) reference family video_h136f = video_h136e (223 members, bit-identical, same order) + 117 members that start inside the grasp-to-pinch clips of takes 10-15 every 4 frames (0.08 s) from frame 29 up to the latest existing start (skills/video_mid_starts.py); found 12-22: every take has a \"cliff\" - a start a few frames later works (t14 from frame 63: 40-80 %, from 50: 0 %), and with the finger-place term + twist gate the working start moves earlier by 6-13 frames per 2e8 steps; (b) backward-curriculum sampler adapt.chain: a member's weight is also x (0.25 + 0.75 sqrt(best training success among the 3 next later starts of the same clip)), so the worlds go to the starts just before the part that already works; (c) adapt.group: the take-18 grasp-to-pinch members keep 35 % of the class prior (they are 56 of 224 members now); (d) adapt.cls_boost: grasp-to-pinch prior x 1.5.) Before that: H136WMh2 = H136WMg1 continued from its running state (fork by resume from its 5-minute save: policy, optimizer, curriculum + sampler state, world model; the exact step is in the run's state.json \"forked_from\") to 6.8e9 steps. Changes: (a) reference family video_h136f = video_h136e (223 members, bit-identical, same order) + 117 members that start inside the grasp-to-pinch clips of takes 10-15 every 4 frames (0.08 s) from frame 29 up to the latest existing start (skills/video_mid_starts.py); found 12-22: every take has a \"cliff\" - a start a few frames later works (t14 from frame 63: 40-80 %, from 50: 0 %), and with the finger-place term + twist gate the working start moves earlier by 6-13 frames per 2e8 steps; (b) backward-curriculum sampler adapt.chain: a member's weight is also x (0.25 + 0.75 sqrt(best training success among the 3 next later starts of the same clip)), so the worlds go to the starts just before the part that already works; (c) adapt.group: the take-18 grasp-to-pinch members keep 35 % of the class prior (they are 56 of 224 members now); (d) adapt.cls_boost: grasp-to-pinch prior x 1.5. Before that: H136WMg1 = H136WMf continued from its final 5.6e9 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 6.4e9 steps. User 12-21: \"do whatever you can ... to make [grasp-to-pinch] success rate to 85% and all other categories >= 85%\"; round g = four parallel forks (g1 all changes, g2 without a + b, g3 without d + e, g4 without b). Found before: in takes 10-15 the reference fingertips come round the pipette to its flank, the policy keeps them hooked on the far side and drags the pipette round (twist +50..86 deg, 50-80 mm off); the other categories fail by a few mm / deg at the scene torsion 0.15 only (96-100 % at 0.034). Changes here: (a) finger-place tracking reward obj_tip: weight 30, per finger the distance of its distal + middle pad centres IN THE PIPETTE FRAME to the reference frame of now, linear 60 mm + fine 12 mm, paid with the gate rate (skills/ihg_spec.py); (b) for the 51 grasp-to-pinch members of takes 10-15 the reference also waits for the twist (20-40 deg) and the sideways place (8-16 mm) of the pipette, as errors to the frame asked next (gate.extra); (c) members are drawn by failure rate: p ~ old draw x (0.2 + 0.8 x (1 - training success of the member)), counts decayed 0.9 per real iteration (ihg.adapt); (d) 30 % of the worlds get the scene torsion 0.15 (the nominal evaluation value, the top of the log-uniform draw 0.005-0.15) instead of a draw; (e) fine layer of the final-goal pose kernel 6 mm / 10 deg -> 3 mm / 5 deg (the success tolerance is 6 mm / 10 deg; the wide layer 40 mm / 30 deg is unchanged). Reference family video_h136e, gate, success standard unchanged. Before that: H136WMf = H136WMs continued from its final 4.8e9 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 5.6e9 steps with ONE change (user 12-20): reference family video_h136e = video_h136d (168 members, bit-identical) + 27 members that start inside the in-fist part of the grasp-to-pinch clips of 12-17 takes 10-15 (every 0.25 s of motion from 0.25 s up to the existing \"before the palm leaves\" start, skipping any within 0.1 s of an existing start; skills/video_mid_starts.py) + two more copies of the 14 take-18 grasp-to-pinch clips, so that take 18 keeps 56 of 107 (52 %) grasp-to-pinch members. Rewards (incl. the sideways term), gate, success standard unchanged. Before that: H136WMs = H136WMm continued from its final 4.0e9 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 4.8e9 steps with two changes (user 12-20): (1) a sideways tracking reward built like the slide term: w_obj_side 20, linear 80 mm + fine 6 mm on the pipette offset from its reference place perpendicular to the reference long axis; (2) reference family video_h136d = video_h136c + a second copy of the 14 grasp-to-pinch clips of take 18, so that their share inside grasp-to-pinch goes back from 14/38 (37 %) to 28/52 (54 %). Gate, success standard, mid-reference starts unchanged. Before that: H136WMm = H136WMb continued from its final 3.2e9 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 4.0e9 steps with ONE change (user 12-19): the reference family video_h136c = video_h136b (136 clips, unchanged) + 18 members that start in the middle of the reference of the grasp-to-pinch clips of 12-17 takes 10-15 (3 per clip: middle of the in-fist part, just before and just after the palm leaves; skills/video_mid_starts.py), so that the policy practises the later part directly. Classes are drawn uniformly, then members within the class: only the mix inside grasp-to-pinch changes (takes 10-15: 6 of 20 -> 24 of 38 members). Rewards, gate, success standard unchanged. Before that: H136WMb = H136WMx continued from its final 2.4e9 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 3.2e9 steps, with two changes (user 12-19): (1) the corrected references video_h136b_* (49 clips rebuilt by the Retargeting session = HF commit a454b1d, plus 8 take1 / take2 clips rebuilt here: no faulty start grips, no forearm in the table), (2) relaxed success standard: the position tolerance is 6 mm / 10 deg for every clip (min_mm 2 -> 6; before: min(6 mm, 20 % of the start-to-goal distance, at least 2 mm), i.e. down to 2 mm for rotations). achieve follows success (one-time bonus w_reach). No sideways reward, no sideways gate (user: not for now). Before that: H136WMx = H136WM continued from its final 8e8 checkpoint (fork by resume: policy, optimizer, curriculum state, world model) to 2.4e9 steps, nothing else changed. H136WM = the H82WM setup (OP11WM4 recipe: 16384 real worlds + 12 imagined iterations of 16384 worlds per real one, 12 warm-up iterations, 8e8 steps, goal classes = the six categories drawn 1/6 each) trained from scratch on the 12-18 re-cut of the HF dataset jren313/wuji-pipette-dual-rgbd-retarget, commit 29d2cabc (136 clips, all <= 5.4 s of motion; pulled on SD1 to /data/jren313/hf_dual/29d2cabc...): 119 d1217 clips as uploaded (skills/data/hf136/) + the 17 take1 / take2 clips rebuilt on the ONiLAB model from the same frame windows (skills/dual_rgbd/build_refs.sh on the ONiLAB retargets 20261211_140035_dual_onilab / 20261211_225742_dual_onilab_p4 -> video_h136op1_* / video_h136op2_*; the hub holds _rp-model versions). Family skills/data/video_h136_*. Classes pinch_to_grasp -> to_grasp, grasp_to_pinch -> to_pinch. horizon 8.5 s = longest clip 7.36 s + 1 s (rounded up to 0.5 s). Before: H82WM = OP11WM4 recipe unchanged (16384 real worlds + 12 imagined iterations of 16384 worlds per real one, 12 warm-up iterations, 8e8 steps), trained from scratch on all 82 clips of the HF dataset jren313/wuji-pipette-dual-rgbd-retarget at commit 3e82a47f: 71 d1217 clips as uploaded (skills/data/hf82/) + the 11 take-1 / take-2 clips in their ONiLAB versions (video_dualop_* / video_dual2op_*, the ones OP11WM4 trained on; the hub holds the older _rp-model versions). Family skills/data/video_h82_* (video_family.py --cls). Goal classes = the six categories (ihg.goal_cls), drawn 1/6 each. horizon 42.5 s = longest clip 41.5 s + 1 s. Before: OP11WM4 = OP11S setup (16384 real worlds, unchanged) trained mostly inside a learned world model of the hand-pipette physics (skills/wmd). After each real iteration the model is refitted and 12 PPO iterations run inside it with 16384 imagined worlds, each a 24-step branch from real states of the last real iteration. env_steps counts real + imagined steps, so every step schedule is OP11S's own; stab_ramp_its counts real iterations (30 ~ OP11S's 300 updates). real_steps in progress.jsonl = the real ones.",
+ "starts": [
+  330
+ ],
+ "entropy_coef": 0.0,
+ "wandb": {
+  "project": "vega-pipette",
+  "mode": "online",
+  "name": "kin_p01L4ihgH136WMfs1q_left_g3",
+  "group": "p01_left",
+  "tags": [
+   "ihg",
+   "inhand_goal",
+   "dr",
+   "lagwide",
+   "left",
+   "teacher",
+   "timefree",
+   "glove",
+   "ref_track",
+   "dexgo_kernel",
+   "pure_tracking",
+   "wrist_motion",
+   "user_spec",
+   "reward_v2",
+   "fin_abs",
+   "res_cost",
+   "wrist_abs",
+   "onilab",
+   "multi_ref",
+   "dual_rgbd_ref",
+   "one_policy_4_motions",
+   "roll_unwrapped",
+   "soft_pads",
+   "op11_refs",
+   "lean_scene",
+   "gated_reference",
+   "acc_spike_only",
+   "wrist_w6",
+   "wrist_offset_half",
+   "from_scratch",
+   "act26",
+   "envs_4096",
+   "world_model_dyna",
+   "side_reward",
+   "fist_starts",
+   "round_g",
+   "round_i",
+   "final_setup_from_scratch",
+   "stage2_quiet",
+   "fs1q"
+  ]
+ },
+ "reward_print_every": 10,
+ "max_action_std": 0.012,
+ "nonfinite_per_1e8": 200,
+ "actor_out_init_scale": 0.01,
+ "ihg": {
+  "starts": "skills/data/video_h136f_start.npz",
+  "goals": "skills/data/video_h136f_goal.npz",
+  "encoder": "skills/runs/sl4_rel_amp_final/model.pt",
+  "series": "skills/data/skill4obj_series_50hz.npz",
+  "horizon_s": 8.5,
+  "levels": [
+   [
+    "slide_up",
+    "slide_down",
+    "rot_ccw",
+    "rot_cw",
+    "to_grasp",
+    "to_pinch"
+   ]
+  ],
+  "window_its": 10,
+  "w_kernel": 60.0,
+  "w_dda": 0.2,
+  "w_style": 0.0,
+  "w_lat": 0.0,
+  "lat_margin": 2.5,
+  "lat_sigma2": 4.0,
+  "amp_k": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "achieve": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 6.0,
+   "min_deg": 10.0,
+   "steps": 10
+  },
+  "success": {
+   "pos_mm": 6.0,
+   "rot_deg": 10.0,
+   "frac": 0.2,
+   "min_mm": 6.0,
+   "min_deg": 10.0,
+   "wrist_mm": 15.0,
+   "wrist_deg": 15.0
+  },
+  "dexgo": {
+   "s_p": 0.01,
+   "s_pc": 0.005,
+   "s_r_deg": 10.0,
+   "kappa_p": 5.0,
+   "kappa_r": 1.5,
+   "dq_deg": 8.0,
+   "sq_deg": 15.0,
+   "sigma0": {
+    "ax_pos": 7.0
+   },
+   "sigma_min": 0.5,
+   "anneal": 0.8,
+   "eta": 0.4,
+   "eta_up": 0.05,
+   "hold_steps": 5,
+   "window": 400
+  },
+  "disc": {
+   "hidden": [
+    512,
+    256
+   ],
+   "lr": 0.0001,
+   "gp": 10.0,
+   "wd": 0.0001,
+   "logit_reg": 0.05,
+   "updates": 2,
+   "batch": 4096,
+   "buffer": 262144,
+   "demo_noise": 0.05,
+   "reward_max": 1.5
+  },
+  "voc_kd": 5.0,
+  "w_touch": 0.0,
+  "amp_aug": 0.4,
+  "post_reach": "mean",
+  "w_stab": 10.0,
+  "ref": "skills/data/video_h136f_ref.npz",
+  "tips": {
+   "success": false,
+   "w_hold": 0.0,
+   "palm": false
+  },
+  "ref_mode": "track",
+  "ax_sign_split": true,
+  "w_goal": 0.0,
+  "style_still_zero": true,
+  "skills8": "skills/data/skill8f_labels_50hz.npz",
+  "ref_pad_s": 1.0,
+  "stab_mode": "always",
+  "stab_on_succ": 0.3,
+  "stab_ramp_its": 30,
+  "tips_off_hook": true,
+  "amp_vel": true,
+  "ro_split_deg": 750.0,
+  "spec": {
+   "rew": {
+    "w_acc": 30.0,
+    "w_wrist": 6.0,
+    "q_wide_deg": 25.0,
+    "w_obj_ax": 20.0,
+    "ax_lin_mm": 80.0,
+    "ax_s_mm": 6.0,
+    "fgoal_mode": "sum",
+    "w_fg_pose": 25.0,
+    "w_fg_q": 25.0,
+    "fg_ramp_s": 2.7,
+    "s_goal_wide_mm": 40.0,
+    "s_goal_wide_deg": 30.0,
+    "w_res": 3.0,
+    "s_res_deg": 15.0,
+    "w_obj_roll": 20.0,
+    "roll_lin_deg": 450.0,
+    "roll_s_deg": 15.0,
+    "acc_dead_a": 6.0,
+    "acc_dead_al": 100.0,
+    "acc_cap": 0.0,
+    "w_obj_side": 20.0,
+    "side_lin_mm": 80.0,
+    "side_s_mm": 6.0,
+    "w_obj_tip": 30.0,
+    "tipo_lin_mm": 60.0,
+    "tipo_s_mm": 12.0,
+    "s_goal_mm": 3.0,
+    "s_goal_deg": 5.0,
+    "w_fg_in": 50.0,
+    "in_mm": 5.0,
+    "in_deg": 8.0,
+    "in_tau_mm": 1.0,
+    "in_tau_deg": 1.7,
+    "in_wrist_mm": 12.0,
+    "in_wrist_deg": 12.0,
+    "in_tau_wrist_mm": 2.0,
+    "in_tau_wrist_deg": 2.0
+   },
+   "fin_abs": true,
+   "wrist_action": {
+    "abs": true,
+    "scale_m": 0.015,
+    "scale_rad": 0.075
+   },
+   "roll": {
+    "obs": true,
+    "final": true
+   },
+   "act_used_only": true
+  },
+  "stab_ref": "skills/data/video_h136f_vol.npz",
+  "stab_floor": 2.0,
+  "ref_len_per_goal": true,
+  "gate": {
+   "tol_mm": [
+    8.0,
+    16.0
+   ],
+   "tol_deg": [
+    20.0,
+    40.0
+   ],
+   "time_scale": 1.5,
+   "stall_s": 3.0,
+   "stall_frames": 5.0,
+   "pay": "advance",
+   "extra": {
+    "match": "t1[0-5]_grasp_to_pinch",
+    "tol_deg": [
+     20.0,
+     40.0
+    ],
+    "tol_mm": [
+     8.0,
+     16.0
+    ]
+   }
+  },
+  "goal_cls": true,
+  "adapt": {
+   "floor": 0.2,
+   "power": 1.0,
+   "decay": 0.9,
+   "prior": 0.5,
+   "pseudo": 2.0,
+   "chain": {
+    "floor": 0.1,
+    "power": 0.5,
+    "look": 3
+   },
+   "group": [
+    [
+     "t18_grasp_to_pinch",
+     0.35
+    ]
+   ],
+   "cls_boost": {
+    "to_pinch": 2.5
+   },
+   "boost": [
+    [
+     "t1[0-5]_grasp_to_pinch_\\d+$",
+     8.0
+    ]
+   ]
+  }
+ },
+ "deployable": true,
+ "min_action_std": 0.01,
+ "init_std_by_prefix": {
+  "r_": 0.03,
+  "R_arm": 0.1
+ },
+ "num_mini_batches": 16,
+ "wm": {
+  "k": 12,
+  "n_imag": 16384,
+  "mb_imag": 16,
+  "state_its": 1,
+  "warm_its": 12,
+  "fit_steps": 600,
+  "fit_bs": 8192,
+  "width": 1024,
+  "depth": 4,
+  "buf": 12000000,
+  "geo": true,
+  "use_ra": true,
+  "lr": 0.0006
+ }
+}

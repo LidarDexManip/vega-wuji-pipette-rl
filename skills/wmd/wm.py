@@ -126,7 +126,9 @@ class CEnv:
         oa, oc = self.P.observe(self.S, self.cur, self.K); return TensorDict({'policy': oa, 'critic': oc}, batch_size=[oa.shape[0]])
 
     def draw_goals(self, n):
-        T = self.T; al = torch.as_tensor(T.allowed, device=T.dev); ci = al[torch.randint(len(al), (n,), device=T.dev)]; out = torch.zeros(n, dtype=torch.long, device=T.dev)
+        T = self.T
+        if getattr(T, 'mw', None) is not None: return torch.multinomial(T.mw, n, replacement=True)   # (12-22) member sampling by failure rate (inhand_goal adapt)
+        al = torch.as_tensor(T.allowed, device=T.dev); ci = al[torch.randint(len(al), (n,), device=T.dev)]; out = torch.zeros(n, dtype=torch.long, device=T.dev)
         for c in T.allowed:
             m = ci == c
             if bool(m.any()): M = T.members[c]; out[m] = M[torch.randint(len(M), (int(m.sum()),), device=T.dev)]
