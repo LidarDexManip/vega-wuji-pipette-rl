@@ -1964,7 +1964,10 @@ def gate_reset(env, ids):
 # (correlated part x r, white part x r^2 for the r x r averaging, r = width / 256). Per-episode depth scale error and camera mount error
 # (applied to the rendered camera pose). The student sees the image of the PREVIOUS render (latency `every` steps); nothing for the first
 # render interval of an episode. Stored as int16 mm (0 = invalid) in env.x_depth['obs'] (N, 2 cameras [right, left], H, W).
-DEPTH_DEFAULT = dict(res=[64, 48], every=2, f256=156., baseline=.018, zmin=.044, mount=[[-.005, .065, .06], [-.01, .045, -.08]],
+# (12-22) default mount = mount C, the user's camera position / direction for all future training: position (-5, 65, 60) mm, look-at
+# (-5, 35, -105.5) mm = optical axis (0, -0.178, -0.984): 10.3 deg toward the palm, no tilt toward the little finger. Older defaults:
+# [[-.005, .065, .06], [-.01, .045, -.08]] up to 12-22 (student_kin_tc_s5_depth* pin it); mount A [[...], [-.075, .035, -.09]] in its configs.
+DEPTH_DEFAULT = dict(res=[64, 48], every=2, f256=156., baseline=.018, zmin=.044, mount=[[-.005, .065, .06], [-.005, .035, -.1055]],
                      noise_lo=dict(white=.1, corr=.15, edge_fat=.5, edge_drop=.5, holes=.10, obj_holes=.10, speckle=.01, scale=.005, extr=[1., .5]),
                      noise_hi=dict(white=.25, corr=.4, edge_fat=.5, edge_drop=.6, holes=.35, obj_holes=.25, speckle=.03, scale=.01, extr=[2., 1.]),
                      aux_inhand=1., mount_rand=None, zmax=2., hand_holes=None, lat_renders=None, drop_p=0., hand_zmin=None, glove=None, blank_rows=0,
